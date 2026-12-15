@@ -1,0 +1,6 @@
+{
+  "appId": "vn.homacht.game",
+  "appName": "Hộ Mạch",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}
