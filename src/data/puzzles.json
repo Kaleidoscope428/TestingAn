@@ -1,0 +1,24 @@
+[
+  {
+    "puzzleId": "PUZ_DS_01",
+    "locationId": "DS_01",
+    "locationName": "Long Mạch Làng Đông Sơn",
+    "gridSize": 3,
+    "rotationDuration": 0.15,
+    "firstRewardCoins": 30,
+    "bossBuffDescription": "Giảm 10% tốc độ quái triệu hồi trong trận chiến Boss Xương Cuồng",
+    "tiles": [
+      { "row": 0, "col": 0, "tileId": "TILE_03", "solvedRotation": 1, "initialRotation": 3 },
+      { "row": 0, "col": 1, "tileId": "TILE_04", "solvedRotation": 2, "initialRotation": 0 },
+      { "row": 0, "col": 2, "tileId": "TILE_01", "solvedRotation": 3, "initialRotation": 1 },
+
+      { "row": 1, "col": 0, "tileId": "TILE_03", "solvedRotation": 0, "initialRotation": 2 },
+      { "row": 1, "col": 1, "tileId": "TILE_06", "solvedRotation": 0, "initialRotation": 0, "fixed": true },
+      { "row": 1, "col": 2, "tileId": "TILE_03", "solvedRotation": 2, "initialRotation": 1 },
+
+      { "row": 2, "col": 0, "tileId": "TILE_01", "solvedRotation": 1, "initialRotation": 0 },
+      { "row": 2, "col": 1, "tileId": "TILE_04", "solvedRotation": 0, "initialRotation": 2 },
+      { "row": 2, "col": 2, "tileId": "TILE_03", "solvedRotation": 3, "initialRotation": 1 }
+    ]
+  }
+]

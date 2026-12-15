@@ -1,0 +1,282 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #0e0b09;
+    color: #f4ede2;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-area-shell {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.no-scrollbar,
+.safe-area-shell * {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar,
+.safe-area-shell *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Tactile Mobile Game Surfaces & Beveled Buttons */
+.game-panel {
+  background: linear-gradient(180deg, rgba(31, 25, 19, 0.94) 0%, rgba(19, 15, 12, 0.96) 100%);
+  border: 1px solid rgba(212, 162, 76, 0.34);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 229, 168, 0.14);
+}
+
+.game-btn-gold {
+  background: linear-gradient(180deg, #f0c975 0%, #d49b38 55%, #b87f22 100%);
+  color: #191106;
+  border: 1px solid #f6dc9c;
+  border-bottom: 4px solid #724a0c;
+  box-shadow:
+    0 6px 18px rgba(212, 162, 76, 0.28),
+    inset 0 1px 0 rgba(255, 249, 224, 0.55);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease;
+}
+
+.game-btn-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.game-btn-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.game-btn-jade {
+  background: linear-gradient(180deg, #54ead1 0%, #23bfa6 58%, #168f7c 100%);
+  color: #061814;
+  border: 1px solid #8cf5e3;
+  border-bottom: 4px solid #0b5347;
+  box-shadow:
+    0 6px 18px rgba(56, 217, 192, 0.24),
+    inset 0 1px 0 rgba(230, 255, 250, 0.55);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease;
+}
+
+.game-btn-jade:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.game-btn-jade:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.game-btn-crimson {
+  background: linear-gradient(180deg, #f26457 0%, #cc342b 58%, #9c201a 100%);
+  color: #fff6f4;
+  border: 1px solid #f9968c;
+  border-bottom: 4px solid #5d100c;
+  box-shadow:
+    0 6px 18px rgba(220, 56, 46, 0.3),
+    inset 0 1px 0 rgba(255, 225, 220, 0.38);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease;
+}
+
+.game-btn-crimson:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.game-btn-crimson:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.game-btn-wood {
+  background: linear-gradient(180deg, #2d241c 0%, #1c1611 100%);
+  color: #f4ede2;
+  border: 1px solid rgba(212, 162, 76, 0.34);
+  border-bottom: 4px solid #0d0a08;
+  box-shadow: inset 0 1px 0 rgba(255, 228, 175, 0.12);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), border-color 120ms ease;
+}
+
+.game-btn-wood:hover:not(:disabled) {
+  border-color: rgba(226, 178, 92, 0.65);
+}
+
+.game-btn-wood:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+@keyframes drumPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes floatGentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes rainbowFlow {
+  0% {
+    background-position: 0% 0%;
+  }
+  100% {
+    background-position: 0% 200%;
+  }
+}
+
+@keyframes rainbowGlowPulse {
+  0%, 100% {
+    opacity: 0.92;
+    filter: brightness(1) saturate(1.1);
+    box-shadow:
+      0 0 14px rgba(255, 94, 126, 0.55),
+      0 0 24px rgba(56, 189, 248, 0.35);
+    border-color: rgba(253, 224, 71, 0.85);
+  }
+  33% {
+    opacity: 1;
+    filter: brightness(1.18) saturate(1.35);
+    box-shadow:
+      0 0 18px rgba(46, 229, 157, 0.65),
+      0 0 28px rgba(250, 204, 21, 0.45);
+    border-color: rgba(56, 217, 192, 0.92);
+  }
+  66% {
+    opacity: 1;
+    filter: brightness(1.18) saturate(1.35);
+    box-shadow:
+      0 0 18px rgba(168, 85, 247, 0.65),
+      0 0 28px rgba(244, 114, 182, 0.45);
+    border-color: rgba(244, 114, 182, 0.92);
+  }
+}
+
+.animate-drum-pulse {
+  animation: drumPulse 2.4s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: floatGentle 3.2s ease-in-out infinite;
+}
+
+@keyframes qtePopIn {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes qteRingPulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.78;
+  }
+  70% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tukhi-rainbow-fill {
+  background: linear-gradient(
+    180deg,
+    #ff4d6d 0%,
+    #ff9e00 18%,
+    #fde047 36%,
+    #2ee59d 54%,
+    #38bdf8 72%,
+    #a855f7 88%,
+    #ff4d6d 100%
+  );
+  background-size: 100% 200%;
+  animation: rainbowFlow 1.2s linear infinite;
+}
+
+.tukhi-rainbow-flash {
+  animation: rainbowGlowPulse 0.95s ease-in-out infinite;
+}
+
+.animate-qte-pop {
+  animation: qtePopIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-qte-ring {
+  animation: qteRingPulse 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-spin-slow {
+  animation: spinSlow 9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drum-pulse,
+  .animate-float-gentle,
+  .tukhi-rainbow-fill,
+  .tukhi-rainbow-flash,
+  .animate-qte-pop,
+  .animate-qte-ring,
+  .animate-spin-slow {
+    animation: none;
+  }
+}

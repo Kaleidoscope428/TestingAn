@@ -1,0 +1,6 @@
+{
+  "name": "Hộ Mạch",
+  "description": "Tựa game hành động chiến thuật vẽ ký tự phòng thủ dân gian Việt Nam thời Hùng Vương.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

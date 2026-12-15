@@ -1,0 +1,186 @@
+import { ArrowLeft, Bell, Check, Coins, Gem, Shield, ShoppingBag, Sparkles } from 'lucide-react';
+import { resolveImageSrc, type ImageSlotKey } from '../services/assetStore';
+import { ITEMS } from '../services/dataRegistry';
+import type { SaveState } from '../types/game';
+
+const SHOP_BANNER_IMG = '/src/assets/images/homach_shop_keeper_1797347710627.jpg';
+
+interface ShopScreenProps {
+  saveState: SaveState;
+  onBuyItem: (itemId: string) => void;
+  onEquipItem: (itemId: string) => void;
+  onBack: () => void;
+}
+
+function DefaultItemEmblem({ itemId, active }: { itemId: string; active: boolean }) {
+  const color = active ? 'text-[#f5b942]' : 'text-[#d4a24c]';
+  switch (itemId) {
+    case 'IT01':
+      return <Shield className={`h-6 w-6 ${color}`} />;
+    case 'IT02':
+      return <Bell className={`h-6 w-6 ${color}`} />;
+    case 'IT03':
+      return <Sparkles className={`h-6 w-6 ${color}`} />;
+    case 'IT04':
+      return <Gem className="h-6 w-6 text-[#38d9c0]" />;
+    default:
+      return <Sparkles className={`h-6 w-6 ${color}`} />;
+  }
+}
+
+export function ShopScreen({
+  saveState,
+  onBuyItem,
+  onEquipItem,
+  onBack,
+}: ShopScreenProps) {
+  return (
+    <div className="flex h-full flex-col bg-[#120e0b] text-[#f4ede2]">
+      {/* Illustrated Shop Banner Header */}
+      <div className="relative h-40 shrink-0 overflow-hidden bg-[#1e150e]">
+        <img
+          src={SHOP_BANNER_IMG}
+          alt="Mộc Lan Pháp Khí Các"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0d0a08]/75 via-[#0d0a08]/30 to-[#120e0b]" />
+
+        <div className="absolute inset-x-4 top-3.5 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="game-btn-wood flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-[#f4ede2] cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Quay lại
+          </button>
+          <div className="game-panel flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1 font-mono text-xs font-bold text-[#f3cf7a] tabular-nums">
+            <Coins className="h-3.5 w-3.5 text-[#f5b942]" />
+            {saveState.coins.toLocaleString('vi-VN')} Linh Đồng
+          </div>
+        </div>
+
+        <div className="absolute inset-x-4 bottom-2.5">
+          <p className="text-[11px] font-semibold text-[#f3cf7a] drop-shadow">
+            Tiệm Rèn & Bùa Chú Cổ
+          </p>
+          <h2 className="font-display text-3xl font-bold text-[#faf0dc] drop-shadow">
+            Mộc Lan Pháp Khí Các
+          </h2>
+        </div>
+      </div>
+
+      <p className="px-4 pt-2 pb-2 text-xs leading-relaxed text-[#cbbda6] border-b border-[#d4a24c]/20">
+        Trang bị tối đa 1 vật phẩm hỗ trợ chiến đấu (dùng khi đầy 100 Tụ Khí). Hồi Mạch Ngọc tự kích hoạt khi cạn Linh Lực ở màn thường.
+      </p>
+
+      <div className="no-scrollbar flex-1 space-y-3 overflow-y-auto p-4">
+        {ITEMS.filter((it) => it.inDemo).map((item) => {
+          const isOwned = saveState.ownedItems.includes(item.itemId);
+          const isEquipped = saveState.equippedSupportItem === item.itemId;
+          const consumableCount = saveState.consumableInventory[item.itemId] ?? 0;
+          const canAfford = saveState.coins >= item.purchasePrice;
+          const customIcon = resolveImageSrc(`item_${item.itemId}` as ImageSlotKey);
+
+          return (
+            <div
+              key={item.itemId}
+              className={`rounded-2xl border p-3.5 transition-colors ${
+                isEquipped
+                  ? 'border-[#f0c975] bg-gradient-to-br from-[#2a2011] to-[#19140f] shadow-[0_0_20px_rgba(240,201,117,0.14)]'
+                  : 'border-[#3b2f22] bg-[#18130f]'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <div
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${
+                    isEquipped
+                      ? 'border-[#f0c975] bg-[#140e07]'
+                      : 'border-[#3e3326] bg-[#110e0b]'
+                  }`}
+                >
+                  {customIcon ? (
+                    <img
+                      src={customIcon}
+                      alt={item.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-10 w-10 rounded-lg object-contain"
+                    />
+                  ) : (
+                    <DefaultItemEmblem itemId={item.itemId} active={isEquipped} />
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-bold text-[#faf0dc]">
+                      {item.displayName}
+                    </h3>
+                    <span className="text-xs font-medium text-[#d4a24c]">
+                      · {item.categoryLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#cbbda6]">
+                    {item.description}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#2d241b] pt-2.5 text-xs text-[#9c8e7a] tabular-nums">
+                <span>
+                  {item.isConsumable
+                    ? `Đang có: ${consumableCount} · Tối đa 1/màn`
+                    : `Hồi chiêu ${item.cooldown}s · ${item.maxUsesPerLevel} lần/màn`}
+                </span>
+
+                {item.isConsumable ? (
+                  <button
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => onBuyItem(item.itemId)}
+                    className={`min-h-[44px] rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+                      canAfford
+                        ? 'game-btn-gold'
+                        : 'bg-[#26201a] text-[#6d6050] border border-[#362c22] cursor-not-allowed'
+                    }`}
+                  >
+                    Mua ({item.purchasePrice.toLocaleString('vi-VN')})
+                  </button>
+                ) : isOwned ? (
+                  <button
+                    type="button"
+                    onClick={() => onEquipItem(item.itemId)}
+                    disabled={isEquipped}
+                    className={`min-h-[44px] rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 ${
+                      isEquipped
+                        ? 'bg-[#122e29] text-[#38d9c0] border border-[#38d9c0]/45 cursor-default'
+                        : 'game-btn-wood cursor-pointer'
+                    }`}
+                  >
+                    {isEquipped && <Check className="h-3.5 w-3.5" />}
+                    {isEquipped ? 'Đang trang bị' : 'Trang bị'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => onBuyItem(item.itemId)}
+                    className={`min-h-[44px] rounded-xl px-4 py-2 text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                      canAfford
+                        ? 'game-btn-gold'
+                        : 'bg-[#26201a] text-[#6d6050] border border-[#362c22] cursor-not-allowed'
+                    }`}
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    Mua ({item.purchasePrice.toLocaleString('vi-VN')})
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

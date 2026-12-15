@@ -1,0 +1,35 @@
+{
+  "images": {
+    "bgNormal": "/assets/aistudio/Lang_Dong_Ho_1-1_f5022ebc.png",
+    "bgBoss": "/assets/aistudio/Lang_Dong_Ho_1-1_f5022ebc.png",
+    "fogTop": "/assets/aistudio/Fog_tren_14f1e930.png",
+    "fogBottom": "/assets/aistudio/Fog_duoi_61ddfc5d.jpg",
+    "heroLam": "",
+    "trongDong": "",
+    "bossXuongCuong": "",
+    "enemy_EN01": "",
+    "enemy_EN02": "",
+    "enemy_EN03": "",
+    "enemy_EN04": "",
+    "enemy_EN05": "",
+    "enemy_EN06": "",
+    "enemy_EN07": "",
+    "item_IT01": "",
+    "item_IT02": "",
+    "item_IT03": "",
+    "item_IT04": "",
+    "sym_SYM_01": "",
+    "sym_SYM_02": "",
+    "sym_SYM_03": "",
+    "sym_SYM_04": ""
+  },
+  "audio": {
+    "sfx_correct": "",
+    "sfx_wrong": "",
+    "sfx_drumHit": "",
+    "sfx_item": "",
+    "sfx_telegraph": "",
+    "sfx_victory": "",
+    "sfx_defeat": ""
+  }
+}

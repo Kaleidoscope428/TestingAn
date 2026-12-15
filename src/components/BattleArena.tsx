@@ -1,0 +1,2388 @@
+import { useEffect, useRef, useState } from 'react';
+import { Pause, RotateCcw, Shield, Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
+import {
+  CONSTANTS,
+  ENEMY_MAP,
+  ITEM_MAP,
+  getMultiKillTier,
+} from '../services/dataRegistry';
+import {
+  getEffectiveSymbol,
+  getLoadedImage,
+  preloadAllImageSlots,
+  resolveImageSrc,
+  type ImageSlotKey,
+} from '../services/assetStore';
+import {
+  canAcceptMoreStrokes,
+  recognizeGesture,
+} from '../services/gestureRecognizer';
+import { audioManager } from '../services/audioManager';
+import {
+  advanceLamAnim,
+  createInitialLamAnim,
+  drawLamSprite,
+  getLamTipWorldPos,
+  preloadLamSheets,
+  setLamClip,
+  type LamAnimState,
+} from '../services/lamAnimator';
+import type {
+  GameplayState,
+  LevelDefinition,
+  Point2D,
+  SaveState,
+  VictorySummary,
+} from '../types/game';
+import { SymbolGlyph } from './SymbolGlyph';
+
+const LAM_ANCHOR_X = 540;
+const LAM_ANCHOR_Y = 1455;
+const LAM_DRAW_SIZE = 236;
+
+interface BattleArenaProps {
+  level: LevelDefinition;
+  saveState: SaveState;
+  onConsumeReviveItem: () => void;
+  onVictory: (summary: VictorySummary) => void;
+  onExitToMenu: () => void;
+  onOpenShop: () => void;
+  onRestartLevel: () => void;
+}
+
+type EnemyRuntimeState = 'SPAWNING' | 'ACTIVE' | 'KILLED' | 'CONTACT';
+type BossAttackPhase = 'WAIT' | 'TELEGRAPH' | 'RECOVERY';
+
+interface EnemyInstance {
+  instanceId: number;
+  enemyId: string;
+  lane: 1 | 2 | 3;
+  x: number;
+  y: number;
+  symbols: string[];
+  state: EnemyRuntimeState;
+  stateTimer: number;
+  hasResolvedContact: boolean;
+  isBossSummon: boolean;
+  isPeriodicSummon: boolean;
+  hitFlash: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
+interface FloatingBanner {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  subtext?: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface CastBeam {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface RippleEffect {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  lineWidth: number;
+  life: number;
+  maxLife: number;
+}
+
+interface AmbientMote {
+  x: number;
+  y: number;
+  vy: number;
+  vx: number;
+  size: number;
+  alpha: number;
+  color: string;
+}
+
+interface DialogueLine {
+  speaker: string;
+  accent: 'gold' | 'jade' | 'crimson';
+  text: string;
+}
+
+interface HudSnapshot {
+  gameState: GameplayState;
+  spirit: number;
+  maxSpirit: number;
+  fever: number;
+  score: number;
+  pendingCoins: number;
+  waveLabel: string;
+  progressText: string;
+  itemCooldownRemaining: number;
+  itemUsesRemaining: number;
+  immunityActive: boolean;
+  slowActive: boolean;
+  feverLocked: boolean;
+  multiKillBanner: { label: string; kills: number; bonus: number } | null;
+  dialogue: DialogueLine | null;
+  bossInfo: {
+    phase: number;
+    totalPhases: number;
+    sequence: string[];
+    sequenceIndex: number;
+    sequenceUnlocked: boolean;
+    attackPhase: BossAttackPhase;
+    telegraphProgress: number;
+    interruptProgress: number;
+    interruptRequired: number;
+    transitionRemaining: number;
+  } | null;
+}
+
+const REF_W = CONSTANTS.arena.referenceWidth;
+const REF_H = CONSTANTS.arena.referenceHeight;
+const SPAWN_Y = CONSTANTS.arena.spawnY;
+const DEFENSE_Y = CONSTANTS.arena.defenseLineY;
+const BASE_SPEED = CONSTANTS.arena.baseSpeed;
+const LANES = CONSTANTS.arena.lanes as Record<'1' | '2' | '3', number>;
+
+export function BattleArena({
+  level,
+  saveState,
+  onConsumeReviveItem,
+  onVictory,
+  onExitToMenu,
+  onOpenShop,
+  onRestartLevel,
+}: BattleArenaProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [muted, setMuted] = useState(audioManager.isMuted());
+
+  const equippedItem = ITEM_MAP.get(saveState.equippedSupportItem) ?? ITEM_MAP.get('IT01')!;
+  const isDs01Restored = saveState.restoredLocations.includes('DS_01');
+  const isReplay = saveState.completedLevels.includes(level.levelId);
+
+  const [hud, setHud] = useState<HudSnapshot>(() => ({
+    gameState: 'PLAYING',
+    spirit: level.maxSpirit,
+    maxSpirit: level.maxSpirit,
+    fever: level.initialFever,
+    score: 0,
+    pendingCoins: 0,
+    waveLabel: level.levelType === 'BOSS' ? 'Giai đoạn 1' : 'Khởi đầu',
+    progressText: level.levelType === 'BOSS' ? 'Đợt mở đầu' : '0 / 42',
+    itemCooldownRemaining: 0,
+    itemUsesRemaining: equippedItem.maxUsesPerLevel,
+    immunityActive: false,
+    slowActive: false,
+    feverLocked: false,
+    multiKillBanner: null,
+    dialogue: null,
+    bossInfo: level.bossConfig
+      ? {
+          phase: 1,
+          totalPhases: level.bossConfig.phaseCount,
+          sequence: level.bossConfig.phases[0].sequence,
+          sequenceIndex: 0,
+          sequenceUnlocked: false,
+          attackPhase: 'WAIT',
+          telegraphProgress: 0,
+          interruptProgress: 0,
+          interruptRequired: level.bossConfig.phases[0].interruptRequiredCount,
+          transitionRemaining: 0,
+        }
+      : null,
+  }));
+
+  // Mutable simulation state inside ref for deterministic 10-step frame loop
+  const simRef = useRef({
+    gameState: 'PLAYING' as GameplayState,
+    gameplayTime: 0,
+    spirit: level.maxSpirit,
+    maxSpirit: level.maxSpirit,
+    fever: level.initialFever,
+    nextFeverGainTime: 0,
+    feverLockedUntil: -1,
+    score: 0,
+    enemyCoinsRaw: 0,
+    multiKillCoinsRaw: 0,
+    enemiesKilled: 0,
+    multiKill3PlusCount: 0,
+    reviveCount: 0,
+
+    // Support item runtime
+    itemCooldownRemaining: 0,
+    itemUsesRemaining: equippedItem.maxUsesPerLevel,
+    pendingItemActivate: false,
+    immunityUntil: -1,
+    slowUntil: -1,
+    reviveSpawnHoldUntil: -1,
+
+    // Normal level spawn runtime
+    spawnIndex: 0,
+    pendingSpawnQueue: [...(level.spawnEvents ?? [])].slice(0, 0),
+    nextQueueSpawnTime: 0,
+    totalSpawnedCount: 0,
+
+    // Enemies & VFX
+    nextEnemyId: 1,
+    enemies: [] as EnemyInstance[],
+    particles: [] as Particle[],
+    banners: [] as FloatingBanner[],
+    beams: [] as CastBeam[],
+    ripples: [] as RippleEffect[],
+    ambientMotes: Array.from({ length: 16 }, (_, idx): AmbientMote => ({
+      x: 110 + ((idx * 173) % (REF_W - 220)),
+      y: 440 + ((idx * 241) % 1080),
+      vy: -(18 + (idx % 4) * 7),
+      vx: ((idx % 3) - 1) * 8,
+      size: 1.8 + (idx % 3) * 0.7,
+      alpha: 0.12 + (idx % 4) * 0.035,
+      color: idx % 3 === 0 ? '#f3cf7a' : '#38d9c0',
+    })),
+    nextBannerId: 1,
+    drumShakeTimer: 0,
+    hitVignetteTimer: 0,
+    lamCastTimer: 0,
+    lamAnim: createInitialLamAnim(),
+    bossUnlockDialogueTimer: 0,
+    multiKillBannerTimer: 0,
+    multiKillBanner: null as { label: string; kills: number; bonus: number } | null,
+
+    // Gesture input runtime
+    activePointerId: null as number | null,
+    currentStroke: [] as Point2D[],
+    completedStrokes: [] as Point2D[][],
+    strokeWaitTimer: 0,
+    drawElapsed: 0,
+    recognitionCooldown: 0,
+    pendingCompletedGesture: null as Point2D[][] | null,
+    feedbackTrail: [] as { strokes: Point2D[][]; color: string; alpha: number }[],
+
+    // Boss runtime
+    bossPhaseIndex: 0,
+    bossPhaseTime: 0,
+    bossOpeningIndex: 0,
+    bossSequenceUnlocked: false,
+    bossSequenceIndex: 0,
+    bossAttackPhase: 'WAIT' as BossAttackPhase,
+    bossAttackTimer: 0,
+    bossSummonTimer: 0,
+    bossInterruptCount: 0,
+    bossTransitionTimer: 0,
+    bossHitFlash: 0,
+
+    // Guard to avoid double-triggering victory callback
+    victoryDispatched: false,
+  });
+
+  // Helper to toggle audio mute
+  const handleToggleMute = () => {
+    const next = !muted;
+    audioManager.setMuted(next);
+    setMuted(next);
+  };
+
+  const handlePauseToggle = () => {
+    const sim = simRef.current;
+    if (sim.gameState === 'PLAYING') {
+      sim.gameState = 'PAUSED';
+    } else if (sim.gameState === 'PAUSED') {
+      sim.gameState = 'PLAYING';
+    }
+  };
+
+  const handleActivateItem = () => {
+    const sim = simRef.current;
+    if (sim.gameState !== 'PLAYING') return;
+    if (sim.fever < equippedItem.feverCost) return;
+    if (sim.itemCooldownRemaining > 0) return;
+    if (sim.itemUsesRemaining <= 0) return;
+    if (level.levelType === 'BOSS' && !equippedItem.allowedInBoss) return;
+    sim.pendingItemActivate = true;
+  };
+
+  const handleReviveDecision = (accept: boolean) => {
+    const sim = simRef.current;
+    if (sim.gameState !== 'REVIVE_PROMPT') return;
+    if (!accept) {
+      sim.gameState = 'DEFEAT';
+      audioManager.playDefeat();
+      return;
+    }
+    const revItem = ITEM_MAP.get('IT04')!;
+    onConsumeReviveItem();
+    sim.reviveCount += 1;
+    sim.spirit = Math.round(sim.maxSpirit * (revItem.reviveSpiritRatio ?? 0.4));
+    sim.fever = 0;
+    sim.enemies = [];
+    sim.pendingSpawnQueue = [];
+    const protect = revItem.reviveProtectionDuration ?? 3.0;
+    sim.immunityUntil = sim.gameplayTime + protect;
+    sim.reviveSpawnHoldUntil = sim.gameplayTime + protect;
+    sim.feverLockedUntil = sim.gameplayTime + revItem.feverLockDuration;
+    sim.gameState = 'PLAYING';
+    audioManager.playItemActivate();
+    sim.banners.push({
+      id: sim.nextBannerId++,
+      x: REF_W / 2,
+      y: DEFENSE_Y - 120,
+      text: 'HỒI MẠCH NGỌC!',
+      subtext: '+40% Linh Lực · 3s Bảo Hộ',
+      color: '#38d9c0',
+      life: 1.8,
+      maxLife: 1.8,
+    });
+  };
+
+  // Main deterministic frame loop
+  useEffect(() => {
+    preloadAllImageSlots();
+    preloadLamSheets();
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const spawnParticles = (x: number, y: number, color: string, count: number) => {
+      const sim = simRef.current;
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+        const speed = 110 + Math.random() * 240;
+        sim.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: 0.45 + Math.random() * 0.25,
+          maxLife: 0.7,
+          color,
+          size: 5 + Math.random() * 6,
+        });
+      }
+    };
+
+    const spawnRipple = (
+      x: number,
+      y: number,
+      color: string,
+      maxRadius: number,
+      life = 0.3,
+      lineWidth = 3.5
+    ) => {
+      const sim = simRef.current;
+      sim.ripples.push({
+        x,
+        y,
+        radius: 12,
+        maxRadius,
+        color,
+        lineWidth,
+        life,
+        maxLife: life,
+      });
+    };
+
+    const pickRandomSymbols = (count: number): string[] => {
+      const pool = [...level.allowedSymbols];
+      const picked: string[] = [];
+      while (picked.length < count && pool.length > 0) {
+        const idx = Math.floor(Math.random() * pool.length);
+        picked.push(pool.splice(idx, 1)[0]);
+      }
+      return picked;
+    };
+
+    const spawnEnemyInstance = (
+      enemyId: string,
+      lane: 1 | 2 | 3,
+      symbols: string[],
+      isBossSummon: boolean,
+      isPeriodicSummon: boolean
+    ) => {
+      const sim = simRef.current;
+      const def = ENEMY_MAP.get(enemyId);
+      if (!def) return;
+      sim.enemies.push({
+        instanceId: sim.nextEnemyId++,
+        enemyId,
+        lane,
+        x: LANES[String(lane) as '1' | '2' | '3'],
+        y: SPAWN_Y,
+        symbols: [...symbols],
+        state: 'SPAWNING',
+        stateTimer: def.spawnDuration,
+        hasResolvedContact: false,
+        isBossSummon,
+        isPeriodicSummon,
+        hitFlash: 0,
+      });
+      spawnParticles(LANES[String(lane) as '1' | '2' | '3'], SPAWN_Y, '#94a3b8', 6);
+    };
+
+    const computeVictorySummary = (): VictorySummary => {
+      const sim = simRef.current;
+      const prevStars = saveState.levelStars[level.levelId] ?? 0;
+      let stars = 1;
+      if (sim.spirit >= sim.maxSpirit * level.star2SpiritRatio) {
+        stars = 2;
+      }
+      if (stars >= 2 && sim.multiKill3PlusCount >= level.star3MultiKillTarget) {
+        stars = 3;
+      }
+
+      const enemyCoinsFinal = isReplay
+        ? Math.floor(sim.enemyCoinsRaw * CONSTANTS.replayMultipliers.enemyKillCoins)
+        : sim.enemyCoinsRaw;
+      const multiKillCoinsFinal = isReplay
+        ? Math.floor(sim.multiKillCoinsRaw * CONSTANTS.replayMultipliers.multiKillCoins)
+        : sim.multiKillCoinsRaw;
+      const victoryCoinsFinal = isReplay
+        ? Math.floor(level.victoryCoinReward * CONSTANTS.replayMultipliers.victoryReward)
+        : level.victoryCoinReward;
+
+      let starCoinsFinal = 0;
+      if (stars >= 2 && prevStars < 2) starCoinsFinal += level.star2CoinReward;
+      if (stars >= 3 && prevStars < 3) starCoinsFinal += level.star3CoinReward;
+
+      return {
+        levelId: level.levelId,
+        isBoss: level.levelType === 'BOSS',
+        isReplay,
+        score: sim.score,
+        starsEarned: stars,
+        previousStars: prevStars,
+        spiritRemaining: sim.spirit,
+        maxSpirit: sim.maxSpirit,
+        multiKill3PlusCount: sim.multiKill3PlusCount,
+        enemiesKilled: sim.enemiesKilled,
+        enemyCoinsRaw: sim.enemyCoinsRaw,
+        multiKillCoinsRaw: sim.multiKillCoinsRaw,
+        enemyCoinsFinal,
+        multiKillCoinsFinal,
+        victoryCoinsFinal,
+        starCoinsFinal,
+        totalCoinsEarned:
+          enemyCoinsFinal + multiKillCoinsFinal + victoryCoinsFinal + starCoinsFinal,
+        newlyUnlockedBoss: false,
+      };
+    };
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+      const sim = simRef.current;
+
+      // Handle Phase Transition clock separately while main combat pauses
+      if (sim.gameState === 'PHASE_TRANSITION' && level.bossConfig) {
+        advanceLamAnim(sim.lamAnim, dt);
+        sim.bossTransitionTimer -= dt;
+        if (sim.bossTransitionTimer <= 0) {
+          sim.bossPhaseIndex += 1;
+          sim.bossPhaseTime = 0;
+          sim.bossOpeningIndex = 0;
+          sim.bossSequenceUnlocked = false;
+          sim.bossSequenceIndex = 0;
+          sim.bossAttackPhase = 'WAIT';
+          sim.bossAttackTimer = 0;
+          sim.bossSummonTimer = 0;
+          sim.bossInterruptCount = 0;
+          sim.gameState = 'PLAYING';
+        }
+      }
+
+      if (sim.gameState === 'PLAYING') {
+        sim.gameplayTime += dt;
+        if (sim.recognitionCooldown > 0) {
+          sim.recognitionCooldown = Math.max(0, sim.recognitionCooldown - dt);
+        }
+        if (sim.itemCooldownRemaining > 0) {
+          sim.itemCooldownRemaining = Math.max(0, sim.itemCooldownRemaining - dt);
+        }
+        if (sim.drumShakeTimer > 0) sim.drumShakeTimer = Math.max(0, sim.drumShakeTimer - dt);
+        if (sim.hitVignetteTimer > 0) {
+          sim.hitVignetteTimer = Math.max(0, sim.hitVignetteTimer - dt);
+        }
+        if (sim.lamCastTimer > 0) sim.lamCastTimer = Math.max(0, sim.lamCastTimer - dt);
+        if (sim.bossUnlockDialogueTimer > 0) {
+          sim.bossUnlockDialogueTimer = Math.max(0, sim.bossUnlockDialogueTimer - dt);
+        }
+        advanceLamAnim(sim.lamAnim, dt);
+        if (sim.bossHitFlash > 0) sim.bossHitFlash = Math.max(0, sim.bossHitFlash - dt);
+        if (sim.multiKillBannerTimer > 0) {
+          sim.multiKillBannerTimer = Math.max(0, sim.multiKillBannerTimer - dt);
+          if (sim.multiKillBannerTimer <= 0) sim.multiKillBanner = null;
+        }
+
+        // Handle multi-stroke draw timeouts
+        if (sim.activePointerId !== null) {
+          sim.drawElapsed += dt;
+          if (sim.drawElapsed >= CONSTANTS.recognition.maxDrawTimeSeconds) {
+            if (sim.currentStroke.length >= 2) {
+              sim.completedStrokes.push(sim.currentStroke);
+            }
+            sim.currentStroke = [];
+            sim.activePointerId = null;
+            if (sim.completedStrokes.length > 0) {
+              sim.pendingCompletedGesture = sim.completedStrokes;
+              sim.completedStrokes = [];
+              sim.strokeWaitTimer = 0;
+            }
+          }
+        } else if (sim.completedStrokes.length > 0 && sim.strokeWaitTimer > 0) {
+          sim.strokeWaitTimer -= dt;
+          if (sim.strokeWaitTimer <= 0) {
+            sim.pendingCompletedGesture = sim.completedStrokes;
+            sim.completedStrokes = [];
+          }
+        }
+
+        // ============================================================
+        // STEP 1: Spawn due enemies
+        // ============================================================
+        if (sim.gameplayTime >= sim.reviveSpawnHoldUntil) {
+          if (level.levelType === 'NORMAL' && level.spawnEvents) {
+            while (
+              sim.spawnIndex < level.spawnEvents.length &&
+              level.spawnEvents[sim.spawnIndex].time <= sim.gameplayTime
+            ) {
+              sim.pendingSpawnQueue.push(level.spawnEvents[sim.spawnIndex]);
+              sim.spawnIndex += 1;
+            }
+
+            const currentActiveOrSpawning = sim.enemies.filter(
+              (e) => e.state === 'ACTIVE' || e.state === 'SPAWNING'
+            ).length;
+
+            if (
+              sim.pendingSpawnQueue.length > 0 &&
+              currentActiveOrSpawning < level.maxActiveEnemies &&
+              sim.gameplayTime >= sim.nextQueueSpawnTime
+            ) {
+              const ev = sim.pendingSpawnQueue.shift()!;
+              spawnEnemyInstance(ev.enemyId, ev.lane, ev.symbols, false, false);
+              sim.totalSpawnedCount += 1;
+              sim.nextQueueSpawnTime =
+                sim.gameplayTime + CONSTANTS.arena.queueSpawnMinInterval;
+            }
+          } else if (level.levelType === 'BOSS' && level.bossConfig) {
+            const phase = level.bossConfig.phases[sim.bossPhaseIndex];
+            sim.bossPhaseTime += dt;
+
+            if (!sim.bossSequenceUnlocked) {
+              while (
+                sim.bossOpeningIndex < phase.openingSummons.length &&
+                phase.openingSummons[sim.bossOpeningIndex].time <= sim.bossPhaseTime
+              ) {
+                const currentCount = sim.enemies.filter(
+                  (e) => e.state === 'ACTIVE' || e.state === 'SPAWNING'
+                ).length;
+                if (currentCount < phase.maxActiveEnemies) {
+                  const ev = phase.openingSummons[sim.bossOpeningIndex];
+                  spawnEnemyInstance(ev.enemyId, ev.lane, ev.symbols, true, false);
+                }
+                sim.bossOpeningIndex += 1;
+              }
+
+              const aliveCount = sim.enemies.filter(
+                (e) => e.state === 'ACTIVE' || e.state === 'SPAWNING'
+              ).length;
+              if (
+                sim.bossOpeningIndex >= phase.openingSummons.length &&
+                aliveCount === 0
+              ) {
+                sim.bossSequenceUnlocked = true;
+                sim.bossAttackPhase = 'WAIT';
+                sim.bossAttackTimer = 0;
+                sim.bossSummonTimer = 0;
+                sim.bossInterruptCount = 0;
+                sim.bossUnlockDialogueTimer = 3.8;
+                spawnRipple(REF_W / 2, 220, '#e2b25c', 180, 0.42, 4);
+                sim.banners.push({
+                  id: sim.nextBannerId++,
+                  x: REF_W / 2,
+                  y: 480,
+                  text: 'PHONG ẤN MỞ KHÓA!',
+                  subtext: 'Giải nhanh từng ấn chú xuất hiện!',
+                  color: '#e2b25c',
+                  life: 1.6,
+                  maxLife: 1.6,
+                });
+              }
+            } else {
+              // Periodic summon when unlocked (skip if at maxActiveEnemies)
+              sim.bossSummonTimer += dt;
+              if (sim.bossSummonTimer >= phase.summonInterval) {
+                sim.bossSummonTimer -= phase.summonInterval;
+                const lanesOrder: (1 | 2 | 3)[] = [1, 2, 3];
+                for (let i = 0; i < phase.periodicSummonComposition.length; i++) {
+                  const currentCount = sim.enemies.filter(
+                    (e) => e.state === 'ACTIVE' || e.state === 'SPAWNING'
+                  ).length;
+                  if (currentCount >= phase.maxActiveEnemies) break;
+                  const eid = phase.periodicSummonComposition[i];
+                  const edef = ENEMY_MAP.get(eid);
+                  if (!edef) continue;
+                  const symCount = edef.symbolCountMin;
+                  const lane = lanesOrder[i % lanesOrder.length];
+                  spawnEnemyInstance(eid, lane, pickRandomSymbols(symCount), true, true);
+                }
+              }
+            }
+          }
+        }
+
+        // ============================================================
+        // STEP 2: Process activated support item
+        // ============================================================
+        if (sim.pendingItemActivate) {
+          sim.pendingItemActivate = false;
+          if (
+            sim.fever >= equippedItem.feverCost &&
+            sim.itemCooldownRemaining <= 0 &&
+            sim.itemUsesRemaining > 0 &&
+            (level.levelType !== 'BOSS' || equippedItem.allowedInBoss)
+          ) {
+            sim.fever -= equippedItem.feverCost;
+            sim.itemUsesRemaining -= 1;
+            sim.itemCooldownRemaining = equippedItem.cooldown;
+            sim.feverLockedUntil = sim.gameplayTime + equippedItem.feverLockDuration;
+            setLamClip(sim.lamAnim, 'cast');
+            sim.lamCastTimer = 0.45;
+            audioManager.playItemActivate();
+            spawnRipple(REF_W / 2, DEFENSE_Y + 210, '#f3cf7a', 250, 0.44, 4.5);
+
+            if (equippedItem.effectType === 'DAMAGE_IMMUNITY') {
+              sim.immunityUntil = sim.gameplayTime + equippedItem.duration;
+              spawnRipple(REF_W / 2, DEFENSE_Y + 210, '#38d9c0', 280, 0.46, 5);
+              sim.banners.push({
+                id: sim.nextBannerId++,
+                x: REF_W / 2,
+                y: DEFENSE_Y - 120,
+                text: 'HỘ MỆNH PHÙ!',
+                subtext: 'Miễn sát thương 5 giây',
+                color: '#38d9c0',
+                life: 1.5,
+                maxLife: 1.5,
+              });
+            } else if (equippedItem.effectType === 'GLOBAL_SLOW') {
+              sim.slowUntil = sim.gameplayTime + equippedItem.duration;
+              spawnRipple(REF_W / 2, 820, '#60a5fa', 360, 0.48, 4);
+              sim.banners.push({
+                id: sim.nextBannerId++,
+                x: REF_W / 2,
+                y: 780,
+                text: 'TRẤN YÊU LINH!',
+                subtext: 'Làm chậm quái 50% trong 5 giây',
+                color: '#60a5fa',
+                life: 1.5,
+                maxLife: 1.5,
+              });
+            } else if (equippedItem.effectType === 'INSTANT_CLEAR') {
+              let clearScore = 0;
+              for (const enemy of sim.enemies) {
+                if (enemy.state === 'ACTIVE') {
+                  const edef = ENEMY_MAP.get(enemy.enemyId);
+                  if (edef) {
+                    clearScore += Math.round(
+                      edef.scoreReward * (equippedItem.scoreMultiplierOnClear ?? 0.5)
+                    );
+                  }
+                  enemy.state = 'KILLED';
+                  enemy.stateTimer = edef?.deathDuration ?? 0.5;
+                  enemy.symbols = [];
+                  spawnParticles(enemy.x, enemy.y, '#fbbf24', 12);
+                  spawnRipple(enemy.x, enemy.y, '#fbbf24', 96, 0.34, 3.5);
+                }
+              }
+              sim.score += clearScore;
+              sim.banners.push({
+                id: sim.nextBannerId++,
+                x: REF_W / 2,
+                y: 780,
+                text: 'DIỆT YÊU ẤN!',
+                subtext: `+${clearScore} điểm (không tính Tụ Khí / Linh Đồng)`,
+                color: '#f59e0b',
+                life: 1.6,
+                maxLife: 1.6,
+              });
+            }
+          }
+        }
+
+        // ============================================================
+        // STEP 3 & 4: Process completed player gesture + Boss sequence/interrupt
+        // ============================================================
+        if (sim.pendingCompletedGesture && sim.recognitionCooldown <= 0) {
+          const gesture = sim.pendingCompletedGesture;
+          sim.pendingCompletedGesture = null;
+          sim.recognitionCooldown = CONSTANTS.recognition.processCooldownSeconds;
+
+          const result = recognizeGesture(gesture, level.allowedSymbols);
+          if (!result.isValid || !result.symbolId) {
+            sim.feedbackTrail.push({ strokes: gesture, color: '#ef4444', alpha: 0.9 });
+            if (sim.lamAnim.clip === 'raise' || sim.lamAnim.clip === 'charge') {
+              setLamClip(sim.lamAnim, 'recover');
+            }
+            audioManager.playWrongGesture();
+          } else {
+            const symId = result.symbolId;
+            const symDef = getEffectiveSymbol(symId);
+            setLamClip(sim.lamAnim, 'cast');
+            const castOrigin =
+              getLamTipWorldPos(
+                { clip: 'cast', frame: 10, elapsedSec: 0 },
+                LAM_ANCHOR_X,
+                LAM_ANCHOR_Y,
+                LAM_DRAW_SIZE
+              ) ?? { x: LAM_ANCHOR_X - 58, y: DEFENSE_Y - 10 };
+            sim.feedbackTrail.push({
+              strokes: gesture,
+              color: symDef?.color ?? '#38d9c0',
+              alpha: 1.0,
+            });
+
+            let affectedCount = 0;
+            const killedList: EnemyInstance[] = [];
+
+            for (const enemy of sim.enemies) {
+              if (enemy.state !== 'ACTIVE') continue;
+              const symIndex = enemy.symbols.indexOf(symId);
+              if (symIndex !== -1) {
+                enemy.symbols.splice(symIndex, 1);
+                enemy.hitFlash = 0.2;
+                affectedCount += 1;
+
+                sim.beams.push({
+                  fromX: castOrigin.x,
+                  fromY: castOrigin.y,
+                  toX: enemy.x,
+                  toY: enemy.y,
+                  color: symDef?.color ?? '#e2b25c',
+                  life: 0.18,
+                  maxLife: 0.18,
+                });
+                spawnParticles(enemy.x, enemy.y, symDef?.color ?? '#e2b25c', 6);
+                spawnRipple(enemy.x, enemy.y, symDef?.color ?? '#e2b25c', 74, 0.28, 3);
+
+                if (enemy.symbols.length === 0) {
+                  const edef = ENEMY_MAP.get(enemy.enemyId);
+                  enemy.state = 'KILLED';
+                  enemy.stateTimer = edef?.deathDuration ?? 0.5;
+                  killedList.push(enemy);
+                  spawnRipple(enemy.x, enemy.y, symDef?.color ?? '#e2b25c', 102, 0.32, 3.5);
+                }
+              }
+            }
+
+            // Rewards for killed enemies
+            if (killedList.length > 0) {
+              const tier = getMultiKillTier(killedList.length);
+              let baseScoreSum = 0;
+              let rawEnemyCoins = 0;
+              let nonPeriodicKills = 0;
+
+              for (const k of killedList) {
+                const edef = ENEMY_MAP.get(k.enemyId);
+                if (!edef) continue;
+                baseScoreSum += edef.scoreReward;
+                if (!k.isPeriodicSummon) {
+                  rawEnemyCoins += edef.coinReward;
+                  nonPeriodicKills += 1;
+                }
+              }
+
+              const gainedScore = Math.round(baseScoreSum * tier.scoreMultiplier);
+              const gainedMultiCoins = nonPeriodicKills >= 2 ? tier.coinBonus : 0;
+
+              sim.score += gainedScore;
+              sim.enemyCoinsRaw += rawEnemyCoins;
+              sim.multiKillCoinsRaw += gainedMultiCoins;
+              sim.enemiesKilled += killedList.length;
+
+              if (killedList.length >= level.star3MinKillsPerMulti) {
+                sim.multiKill3PlusCount += 1;
+              }
+
+              if (killedList.length >= 2) {
+                spawnRipple(LAM_ANCHOR_X, LAM_ANCHOR_Y - 88, '#fbbf24', 180, 0.38, 4);
+                sim.multiKillBanner = {
+                  label: tier.label,
+                  kills: killedList.length,
+                  bonus: gainedMultiCoins,
+                };
+                sim.multiKillBannerTimer = 1.6;
+              }
+            }
+
+            // Boss Sequence & Interrupt check (Step 4)
+            let bossProgressed = false;
+            if (
+              level.levelType === 'BOSS' &&
+              level.bossConfig &&
+              sim.bossSequenceUnlocked
+            ) {
+              const phase = level.bossConfig.phases[sim.bossPhaseIndex];
+              const expectedSymbol = phase.sequence[sim.bossSequenceIndex];
+              if (expectedSymbol === symId) {
+                bossProgressed = true;
+                sim.bossSequenceIndex += 1;
+                sim.bossHitFlash = 0.28;
+                sim.beams.push({
+                  fromX: castOrigin.x,
+                  fromY: castOrigin.y,
+                  toX: REF_W / 2,
+                  toY: 200,
+                  color: symDef?.color ?? '#e2b25c',
+                  life: 0.22,
+                  maxLife: 0.22,
+                });
+                spawnParticles(REF_W / 2, 210, symDef?.color ?? '#e2b25c', 12);
+                spawnRipple(REF_W / 2, 210, symDef?.color ?? '#e2b25c', 145, 0.36, 4.5);
+                spawnRipple(REF_W / 2, 340, '#fde68a', 110, 0.3, 3.5);
+
+                if (sim.bossAttackPhase === 'TELEGRAPH') {
+                  sim.bossInterruptCount += 1;
+                  if (sim.bossInterruptCount >= phase.interruptRequiredCount) {
+                    sim.bossAttackPhase = 'RECOVERY';
+                    sim.bossAttackTimer = 0;
+                    sim.bossInterruptCount = 0;
+                    audioManager.playInterruptSuccess();
+                    sim.banners.push({
+                      id: sim.nextBannerId++,
+                      x: REF_W / 2,
+                      y: 420,
+                      text: 'NGẮT ĐÒN THÀNH CÔNG!',
+                      color: '#38d9c0',
+                      life: 1.4,
+                      maxLife: 1.4,
+                    });
+                  }
+                }
+
+                // Check phase completion
+                if (sim.bossSequenceIndex >= phase.sequence.length) {
+                  // Cancel active attack, clear enemies without reward
+                  sim.enemies = [];
+                  sim.bossAttackPhase = 'WAIT';
+                  sim.bossAttackTimer = 0;
+                  sim.bossSummonTimer = 0;
+                  sim.bossInterruptCount = 0;
+
+                  if (sim.bossPhaseIndex + 1 < level.bossConfig.phaseCount) {
+                    sim.gameState = 'PHASE_TRANSITION';
+                    sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
+                    sim.banners.push({
+                      id: sim.nextBannerId++,
+                      x: REF_W / 2,
+                      y: 420,
+                      text: 'HOÀN THÀNH GIAI ĐOẠN 1!',
+                      subtext: 'Chuẩn bị giai đoạn 2...',
+                      color: '#e2b25c',
+                      life: 2.5,
+                      maxLife: 2.5,
+                    });
+                  }
+                }
+              }
+            }
+
+            if (affectedCount > 0 || bossProgressed) {
+              sim.lamCastTimer = 0.45;
+              // Fever gain rule (GDD §9)
+              if (
+                sim.fever < CONSTANTS.fever.maxFever &&
+                sim.gameplayTime >= sim.nextFeverGainTime &&
+                sim.gameplayTime >= sim.feverLockedUntil
+              ) {
+                const prevFever = sim.fever;
+                sim.fever = Math.min(
+                  CONSTANTS.fever.maxFever,
+                  sim.fever + CONSTANTS.fever.feverPerValidCast
+                );
+                sim.nextFeverGainTime =
+                  sim.gameplayTime + CONSTANTS.fever.feverGainCooldown;
+                if (prevFever < 100 && sim.fever >= 100) {
+                  audioManager.playFeverReady();
+                }
+              }
+              audioManager.playCorrectCast(killedList.length);
+            } else {
+              audioManager.playNoTargetCast();
+            }
+          }
+        }
+
+        // ============================================================
+        // STEP 5: Update enemy movement & Boss attack timer
+        // ============================================================
+        const ms = sim.gameplayTime < sim.slowUntil ? 0.5 : 1.0;
+        const bossSummonBuff = isDs01Restored
+          ? CONSTANTS.restorationBossBuffs.DS_01.summonSpeedMultiplier
+          : 1.0;
+
+        for (const enemy of sim.enemies) {
+          if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+
+          if (enemy.state === 'SPAWNING') {
+            enemy.stateTimer -= dt;
+            if (enemy.stateTimer <= 0) {
+              enemy.state = 'ACTIVE';
+            }
+          } else if (enemy.state === 'ACTIVE') {
+            const edef = ENEMY_MAP.get(enemy.enemyId);
+            if (!edef) continue;
+            const frenzy =
+              edef.behaviorType === 'FRENZY_LAST' && enemy.symbols.length === 1
+                ? 1.3
+                : 1.0;
+            const summonBuff = enemy.isBossSummon ? bossSummonBuff : 1.0;
+            const v =
+              BASE_SPEED *
+              edef.speedMultiplier *
+              level.speedMultiplier *
+              ms *
+              summonBuff *
+              frenzy;
+            enemy.y += v * dt;
+          } else if (enemy.state === 'KILLED' || enemy.state === 'CONTACT') {
+            enemy.stateTimer -= dt;
+          }
+        }
+        sim.enemies = sim.enemies.filter(
+          (e) => !((e.state === 'KILLED' || e.state === 'CONTACT') && e.stateTimer <= 0)
+        );
+
+        // ============================================================
+        // STEP 6 & 7: Check defense line contact & Boss attack hit
+        // ============================================================
+        let totalFrameDamage = 0;
+        const isImmune = sim.gameplayTime < sim.immunityUntil;
+
+        for (const enemy of sim.enemies) {
+          if (enemy.state === 'ACTIVE' && enemy.y >= DEFENSE_Y) {
+            if (!enemy.hasResolvedContact) {
+              enemy.hasResolvedContact = true;
+              const edef = ENEMY_MAP.get(enemy.enemyId);
+              enemy.state = 'CONTACT';
+              enemy.stateTimer = edef?.contactDuration ?? 0.4;
+              if (!isImmune && edef) {
+                totalFrameDamage += edef.spiritDamage;
+              }
+              spawnParticles(enemy.x, DEFENSE_Y, isImmune ? '#38d9c0' : '#ef4444', 10);
+              spawnRipple(enemy.x, DEFENSE_Y, isImmune ? '#38d9c0' : '#ef4444', 105, 0.34, 4);
+            }
+          }
+        }
+
+        // Boss Attack State Machine (WAIT -> TELEGRAPH -> HIT -> RECOVERY)
+        if (
+          level.levelType === 'BOSS' &&
+          level.bossConfig &&
+          sim.bossSequenceUnlocked &&
+          sim.gameState === 'PLAYING'
+        ) {
+          const phase = level.bossConfig.phases[sim.bossPhaseIndex];
+          if (sim.bossSequenceIndex < phase.sequence.length) {
+            sim.bossAttackTimer += dt;
+
+            if (sim.bossAttackPhase === 'WAIT') {
+              if (sim.bossAttackTimer >= phase.waitDuration) {
+                sim.bossAttackPhase = 'TELEGRAPH';
+                sim.bossAttackTimer = 0;
+                sim.bossInterruptCount = 0;
+                audioManager.playBossTelegraph();
+              }
+            } else if (sim.bossAttackPhase === 'TELEGRAPH') {
+              if (sim.bossAttackTimer >= phase.telegraphDuration) {
+                // Telegraph finished without interrupt -> deal damage!
+                if (!isImmune) {
+                  totalFrameDamage += phase.attackDamage;
+                }
+                sim.bossAttackPhase = 'RECOVERY';
+                sim.bossAttackTimer = 0;
+                sim.bossInterruptCount = 0;
+                spawnRipple(
+                  REF_W / 2,
+                  DEFENSE_Y - 12,
+                  isImmune ? '#38d9c0' : '#ef4444',
+                  220,
+                  0.4,
+                  4.5
+                );
+                sim.banners.push({
+                  id: sim.nextBannerId++,
+                  x: REF_W / 2,
+                  y: DEFENSE_Y - 60,
+                  text: isImmune ? 'ĐỠ ĐÒN THÀNH CÔNG!' : `TÀ KHÍ ĐÁNH TRÚNG -${phase.attackDamage}`,
+                  color: isImmune ? '#38d9c0' : '#ef4444',
+                  life: 1.2,
+                  maxLife: 1.2,
+                });
+              }
+            } else if (sim.bossAttackPhase === 'RECOVERY') {
+              if (sim.bossAttackTimer >= phase.recoveryDuration) {
+                sim.bossAttackPhase = 'WAIT';
+                sim.bossAttackTimer = 0;
+              }
+            }
+          }
+        }
+
+        // Apply aggregated damage once
+        if (totalFrameDamage > 0) {
+          sim.spirit = Math.max(0, sim.spirit - totalFrameDamage);
+          sim.drumShakeTimer = 0.35;
+          sim.hitVignetteTimer = 0.34;
+          audioManager.playDrumHit();
+          sim.banners.push({
+            id: sim.nextBannerId++,
+            x: REF_W / 2,
+            y: DEFENSE_Y + 40,
+            text: `-${totalFrameDamage} Linh Lực`,
+            color: '#f87171',
+            life: 1.0,
+            maxLife: 1.0,
+          });
+        }
+
+        // ============================================================
+        // STEP 8: Check Revive or Defeat
+        // ============================================================
+        if (sim.spirit <= 0) {
+          if (
+            level.allowRevive &&
+            sim.reviveCount < 1 &&
+            (saveState.consumableInventory.IT04 ?? 0) > 0
+          ) {
+            sim.gameState = 'REVIVE_PROMPT';
+          } else {
+            sim.gameState = 'DEFEAT';
+            audioManager.playDefeat();
+          }
+        }
+
+        // ============================================================
+        // STEP 9: Check Victory
+        // ============================================================
+        if (sim.gameState === 'PLAYING' && sim.spirit > 0) {
+          let won = false;
+          if (level.levelType === 'NORMAL' && level.spawnEvents) {
+            const aliveCount = sim.enemies.filter(
+              (e) => e.state === 'ACTIVE' || e.state === 'SPAWNING'
+            ).length;
+            if (
+              sim.spawnIndex >= level.spawnEvents.length &&
+              sim.pendingSpawnQueue.length === 0 &&
+              aliveCount === 0
+            ) {
+              won = true;
+            }
+          } else if (level.levelType === 'BOSS' && level.bossConfig) {
+            const lastPhaseIdx = level.bossConfig.phaseCount - 1;
+            const lastPhase = level.bossConfig.phases[lastPhaseIdx];
+            if (
+              sim.bossPhaseIndex === lastPhaseIdx &&
+              sim.bossSequenceIndex >= lastPhase.sequence.length
+            ) {
+              won = true;
+            }
+          }
+
+          if (won && !sim.victoryDispatched) {
+            sim.gameState = 'VICTORY';
+            sim.victoryDispatched = true;
+            audioManager.playVictory();
+            const summary = computeVictorySummary();
+            onVictory(summary);
+          }
+        }
+      }
+
+      // Visual particle/ripple/trail decay even in transition
+      sim.particles.forEach((p) => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+      });
+      sim.particles = sim.particles.filter((p) => p.life > 0);
+
+      sim.ripples.forEach((r) => {
+        r.life -= dt;
+        const progress = 1 - Math.max(0, r.life / Math.max(0.01, r.maxLife));
+        r.radius = 12 + (r.maxRadius - 12) * (1 - Math.pow(1 - progress, 2));
+      });
+      sim.ripples = sim.ripples.filter((r) => r.life > 0);
+
+      sim.ambientMotes.forEach((m) => {
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        if (m.y < 360) {
+          m.y = DEFENSE_Y + 260;
+        }
+        if (m.x < 90) m.x = REF_W - 90;
+        if (m.x > REF_W - 90) m.x = 90;
+      });
+
+      sim.banners.forEach((b) => {
+        b.y -= 35 * dt;
+        b.life -= dt;
+      });
+      sim.banners = sim.banners.filter((b) => b.life > 0);
+
+      sim.beams.forEach((b) => {
+        b.life -= dt;
+      });
+      sim.beams = sim.beams.filter((b) => b.life > 0);
+
+      sim.feedbackTrail.forEach((t) => {
+        t.alpha -= 2.4 * dt;
+      });
+      sim.feedbackTrail = sim.feedbackTrail.filter((t) => t.alpha > 0);
+
+      // ============================================================
+      // STEP 10: Render Canvas & Sync HUD
+      // ============================================================
+      renderArena(canvasRef.current, sim, level);
+
+      // Compute unobstructed character dialogue (shown at bottom margin below drum)
+      let dialogue: DialogueLine | null = null;
+      if (level.levelId === 'DS_01') {
+        if (sim.gameplayTime < 5) {
+          dialogue = {
+            speaker: 'Lạc Ông',
+            accent: 'gold',
+            text: 'Vẽ hình ∧ trên màn hình để đánh tan Ma Da!',
+          };
+        } else if (sim.gameplayTime < 10.5) {
+          dialogue = {
+            speaker: 'Lạc Ông',
+            accent: 'gold',
+            text: 'Vẽ vòng tròn ○ để tiêu diệt Ma Da mang Nhật Ấn.',
+          };
+        } else if (sim.gameplayTime < 19) {
+          dialogue = {
+            speaker: 'Lạc Ông',
+            accent: 'gold',
+            text: 'Chờ hai Ma Da cùng mang ∧ vào trận rồi vẽ một lần để diệt đồng loạt!',
+          };
+        } else if (sim.gameplayTime >= 20 && sim.gameplayTime < 23.8) {
+          dialogue = {
+            speaker: 'Lam',
+            accent: 'jade',
+            text: 'Ta sẽ giữ vững nhịp trống, không để tà khí chạm vào linh mạch!',
+          };
+        }
+      } else if (level.levelType === 'BOSS') {
+        if (sim.gameState === 'PHASE_TRANSITION') {
+          dialogue = {
+            speaker: 'Xương Cuồng',
+            accent: 'crimson',
+            text: 'Khá lắm... Nhưng cơn thịnh nộ của cổ thụ mới chỉ bắt đầu!',
+          };
+        } else if (sim.bossAttackPhase === 'TELEGRAPH') {
+          dialogue = {
+            speaker: 'Lam',
+            accent: 'jade',
+            text: 'Hắn sắp giáng đòn! Vẽ nhanh ấn tiếp theo để ngắt chiêu!',
+          };
+        } else if (sim.bossUnlockDialogueTimer > 0) {
+          dialogue = {
+            speaker: 'Lam',
+            accent: 'jade',
+            text: 'Phong ấn đã mở! Vẽ nhanh từng ấn chú vừa hiện lên!',
+          };
+        } else if (sim.gameplayTime < 4.8) {
+          dialogue = {
+            speaker: 'Xương Cuồng',
+            accent: 'crimson',
+            text: 'Phàm nhân to gan! Hãy vượt qua bầy yêu mộc của ta trước đã!',
+          };
+        }
+      }
+
+      const activePhase = level.bossConfig?.phases[sim.bossPhaseIndex];
+      let waveLabel = 'Chuẩn bị';
+      let progressText = '';
+      if (level.levelType === 'NORMAL' && level.spawnEvents) {
+        if (sim.gameplayTime < 20) waveLabel = 'Hướng dẫn';
+        else if (sim.gameplayTime < 50) waveLabel = 'Đợt 1 / 3';
+        else if (sim.gameplayTime < 85) waveLabel = 'Đợt 2 / 3';
+        else waveLabel = 'Đợt 3 / 3';
+        progressText = `${sim.totalSpawnedCount} / ${level.spawnEvents.length} quái`;
+      } else if (level.bossConfig && activePhase) {
+        waveLabel = `Giai đoạn ${sim.bossPhaseIndex + 1} / ${level.bossConfig.phaseCount}`;
+        progressText = sim.bossSequenceUnlocked
+          ? `Chuỗi ${sim.bossSequenceIndex}/${activePhase.sequence.length}`
+          : 'Dọn đợt mở đầu';
+      }
+
+      setHud({
+        gameState: sim.gameState,
+        spirit: sim.spirit,
+        maxSpirit: sim.maxSpirit,
+        fever: sim.fever,
+        score: sim.score,
+        pendingCoins: sim.enemyCoinsRaw + sim.multiKillCoinsRaw,
+        waveLabel,
+        progressText,
+        itemCooldownRemaining: sim.itemCooldownRemaining,
+        itemUsesRemaining: sim.itemUsesRemaining,
+        immunityActive: sim.gameplayTime < sim.immunityUntil,
+        slowActive: sim.gameplayTime < sim.slowUntil,
+        feverLocked: sim.gameplayTime < sim.feverLockedUntil,
+        multiKillBanner: sim.multiKillBanner,
+        dialogue,
+        bossInfo:
+          level.bossConfig && activePhase
+            ? {
+                phase: sim.bossPhaseIndex + 1,
+                totalPhases: level.bossConfig.phaseCount,
+                sequence: activePhase.sequence,
+                sequenceIndex: sim.bossSequenceIndex,
+                sequenceUnlocked: sim.bossSequenceUnlocked,
+                attackPhase: sim.bossAttackPhase,
+                telegraphProgress:
+                  sim.bossAttackPhase === 'TELEGRAPH'
+                    ? Math.min(1, sim.bossAttackTimer / activePhase.telegraphDuration)
+                    : 0,
+                interruptProgress: sim.bossInterruptCount,
+                interruptRequired: activePhase.interruptRequiredCount,
+                transitionRemaining: Math.max(0, sim.bossTransitionTimer),
+              }
+            : null,
+      });
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [equippedItem, isDs01Restored, isReplay, level, onConsumeReviveItem, onVictory, saveState]);
+
+  // Pointer drawing handlers mapped into 1080x1920 logical space
+  const toLogicalPoint = (clientX: number, clientY: number): Point2D => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / Math.max(1, rect.width)) * REF_W,
+      y: ((clientY - rect.top) / Math.max(1, rect.height)) * REF_H,
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const sim = simRef.current;
+    if (sim.gameState !== 'PLAYING') return;
+    if (sim.activePointerId !== null) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    sim.activePointerId = e.pointerId;
+    sim.currentStroke = [pt];
+    sim.drawElapsed = 0;
+    sim.strokeWaitTimer = 0;
+    if (sim.lamAnim.clip === 'idle' || sim.lamAnim.clip === 'recover') {
+      setLamClip(sim.lamAnim, 'raise');
+    }
+    audioManager.playDrawStart();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const sim = simRef.current;
+    if (sim.gameState !== 'PLAYING') return;
+    if (sim.activePointerId !== e.pointerId) return;
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const last = sim.currentStroke[sim.currentStroke.length - 1];
+    if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
+      sim.currentStroke.push(pt);
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const sim = simRef.current;
+    if (sim.activePointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    sim.activePointerId = null;
+
+    const endPt = toLogicalPoint(e.clientX, e.clientY);
+    const lastPt = sim.currentStroke[sim.currentStroke.length - 1];
+    if (lastPt && Math.hypot(endPt.x - lastPt.x, endPt.y - lastPt.y) >= 2) {
+      sim.currentStroke.push(endPt);
+    }
+
+    if (sim.currentStroke.length >= 2) {
+      sim.completedStrokes.push(sim.currentStroke);
+    }
+    sim.currentStroke = [];
+
+    if (sim.completedStrokes.length === 0) {
+      if (sim.lamAnim.clip === 'raise' || sim.lamAnim.clip === 'charge') {
+        setLamClip(sim.lamAnim, 'recover');
+      }
+      return;
+    }
+
+    // Any validly recognized 1-stroke symbol (∧, ○, Z) fires immediately without waiting 0.3s
+    // so rapid consecutive casts never merge with the next gesture.
+    const quickOneStroke =
+      sim.completedStrokes.length === 1
+        ? recognizeGesture(sim.completedStrokes, level.allowedSymbols)
+        : null;
+
+    if (
+      !canAcceptMoreStrokes(sim.completedStrokes.length, level.allowedSymbols) ||
+      quickOneStroke?.isValid
+    ) {
+      sim.pendingCompletedGesture = sim.completedStrokes;
+      sim.completedStrokes = [];
+      sim.strokeWaitTimer = 0;
+    } else {
+      sim.strokeWaitTimer = CONSTANTS.recognition.nextStrokeWaitSeconds;
+    }
+  };
+
+  const spiritPct = Math.max(0, Math.min(100, (hud.spirit / hud.maxSpirit) * 100));
+  const feverPct = Math.max(0, Math.min(100, hud.fever));
+  const itemBlockedByBoss = level.levelType === 'BOSS' && !equippedItem.allowedInBoss;
+  const itemReady =
+    hud.fever >= equippedItem.feverCost &&
+    hud.itemCooldownRemaining <= 0 &&
+    hud.itemUsesRemaining > 0 &&
+    !itemBlockedByBoss &&
+    hud.gameState === 'PLAYING';
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#12100e] select-none">
+      {/* Main 1080x1920 Logical Canvas */}
+      <canvas
+        ref={canvasRef}
+        width={REF_W}
+        height={REF_H}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
+        className="h-full w-full touch-none cursor-crosshair block"
+      />
+
+      {/* Top Gameplay HUD (Ultra-Compact & Translucent) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 p-2.5 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#0d0a08]/40 px-2.5 py-1.5 backdrop-blur-md">
+            <div className="flex flex-col leading-tight">
+              <span className="text-[10px] font-semibold text-[#f3cf7a]/95">
+                {hud.waveLabel} · {hud.progressText}
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-sm font-extrabold text-[#faf0dc] tabular-nums">
+                  {hud.score.toLocaleString('vi-VN')} đ
+                </span>
+                <span className="text-[11px] font-semibold text-[#e2b25c] tabular-nums">
+                  +{hud.pendingCoins}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-[#0d0a08]/40 text-[#f4ede2]/90 backdrop-blur-md hover:bg-[#1a140f]/65 transition-colors cursor-pointer"
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={handlePauseToggle}
+              aria-label="Tạm dừng"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-[#0d0a08]/40 text-[#f4ede2]/90 backdrop-blur-md hover:bg-[#1a140f]/65 transition-colors cursor-pointer"
+            >
+              <Pause className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Boss Prominent One-by-One QTE Seal Prompt (Transparent backdrop, high-visibility center focus) */}
+        {hud.bossInfo &&
+          hud.bossInfo.sequenceUnlocked &&
+          hud.bossInfo.sequenceIndex < hud.bossInfo.sequence.length && (
+            <div className="mt-2 flex flex-col items-center gap-2 bg-transparent">
+              <div
+                key={`qte-${hud.bossInfo.phase}-${hud.bossInfo.sequenceIndex}`}
+                className="animate-qte-pop relative flex flex-col items-center gap-1.5"
+              >
+                <span
+                  className={`px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
+                    hud.bossInfo.attackPhase === 'TELEGRAPH'
+                      ? 'text-[#fecaca]'
+                      : 'text-[#fef08a]'
+                  }`}
+                >
+                  {hud.bossInfo.attackPhase === 'TELEGRAPH'
+                    ? `NGẮT ĐÒN BOSS · ${hud.bossInfo.interruptProgress}/${hud.bossInfo.interruptRequired}`
+                    : `PHÁ ẤN BOSS · ${hud.bossInfo.sequenceIndex + 1}/${hud.bossInfo.sequence.length}`}
+                </span>
+
+                <div className="relative flex items-center justify-center">
+                  {/* Expanding pulse ring */}
+                  <div
+                    className={`animate-qte-ring absolute h-20 w-20 rounded-full border-2 ${
+                      hud.bossInfo.attackPhase === 'TELEGRAPH'
+                        ? 'border-[#ef4444]'
+                        : 'border-[#fde047]'
+                    }`}
+                  />
+                  {/* Slowly rotating dashed seal halo */}
+                  <div
+                    className={`animate-spin-slow absolute h-[92px] w-[92px] rounded-full border-2 border-dashed ${
+                      hud.bossInfo.attackPhase === 'TELEGRAPH'
+                        ? 'border-[#f87171]/75'
+                        : 'border-[#f5b942]/70'
+                    }`}
+                  />
+                  {/* Main high-contrast QTE glyph core */}
+                  <div
+                    className={`relative flex h-20 w-20 items-center justify-center rounded-full border-[3px] backdrop-blur-sm transition-colors ${
+                      hud.bossInfo.attackPhase === 'TELEGRAPH'
+                        ? 'border-[#fca5a5] bg-[#2a0707]/60 shadow-[0_0_32px_rgba(239,68,68,0.8)]'
+                        : 'border-[#fde68a] bg-[#120d08]/55 shadow-[0_0_32px_rgba(250,204,21,0.65)]'
+                    }`}
+                  >
+                    <SymbolGlyph
+                      symbolId={hud.bossInfo.sequence[hud.bossInfo.sequenceIndex]}
+                      size={44}
+                      strokeWidth={11}
+                    />
+                  </div>
+                </div>
+
+                {/* Compact progress dots */}
+                <div className="mt-1 flex items-center gap-1.5">
+                  {hud.bossInfo.sequence.map((_, idx) => {
+                    const solved = idx < hud.bossInfo!.sequenceIndex;
+                    const active = idx === hud.bossInfo!.sequenceIndex;
+                    return (
+                      <span
+                        key={idx}
+                        className={`rounded-full transition-all ${
+                          solved
+                            ? 'h-1.5 w-1.5 bg-[#38d9c0]'
+                            : active
+                            ? 'h-2 w-2 bg-[#fde047] shadow-[0_0_8px_rgba(253,224,71,0.9)]'
+                            : 'h-1.5 w-1.5 bg-white/30'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {hud.bossInfo.attackPhase === 'TELEGRAPH' && (
+                <div className="h-2 w-48 overflow-hidden rounded-full border border-[#fca5a5]/45 bg-[#2a0707]/80 shadow-[0_0_12px_rgba(239,68,68,0.45)]">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#ef4444] to-[#fde047] transition-none"
+                    style={{ width: `${Math.round(hud.bossInfo.telegraphProgress * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+        {/* Active Item Buffs / Multi Kill Toast */}
+        {(hud.slowActive || hud.multiKillBanner) && (
+          <div className="flex items-center justify-between gap-2 px-1">
+            {hud.slowActive ? (
+              <span className="rounded-lg bg-[#0d1828]/45 px-2 py-0.5 text-[11px] font-semibold text-[#93c5fd] backdrop-blur-xs">
+                Làm chậm 50%
+              </span>
+            ) : (
+              <span />
+            )}
+            {hud.multiKillBanner && (
+              <span className="rounded-lg bg-[#211708]/55 px-2 py-0.5 text-[11px] font-bold text-[#fbbf24] backdrop-blur-xs">
+                {hud.multiKillBanner.label} ×{hud.multiKillBanner.kills}
+                {hud.multiKillBanner.bonus > 0
+                  ? ` (+${hud.multiKillBanner.bonus})`
+                  : ''}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Left Vertical Spirit Gauge (Outside Lane 1) */}
+      <div
+        aria-label={`Linh lực ${hud.spirit}/${hud.maxSpirit}`}
+        className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 rounded-2xl border border-[#38d9c0]/25 bg-[#0d0a08]/40 px-1.5 py-2 backdrop-blur-md"
+      >
+        <Shield
+          className={`h-3.5 w-3.5 ${
+            hud.immunityActive
+              ? 'text-[#5eead4]'
+              : spiritPct > 40
+              ? 'text-[#38d9c0]'
+              : 'text-[#f87171]'
+          }`}
+        />
+        <div className="relative h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
+          <div
+            className={`absolute inset-x-0 bottom-0 rounded-full transition-[height] duration-150 ${
+              hud.immunityActive
+                ? 'bg-gradient-to-t from-[#0d9488] via-[#38d9c0] to-[#ccfbf1]'
+                : spiritPct > 40
+                ? 'bg-gradient-to-t from-[#0f766e] via-[#2dd4bf] to-[#99f6e4]'
+                : 'bg-gradient-to-t from-[#991b1b] via-[#ef4444] to-[#fca5a5]'
+            }`}
+            style={{ height: `${spiritPct}%` }}
+          >
+            {spiritPct > 4 && <div className="h-0.5 w-full bg-white/75" />}
+          </div>
+        </div>
+        <span
+          className={`font-mono text-[9px] font-extrabold tabular-nums leading-none ${
+            spiritPct > 40 ? 'text-[#5eead4]' : 'text-[#fca5a5]'
+          }`}
+        >
+          {hud.spirit}
+        </span>
+        <span className="text-[8px] font-semibold text-[#cbbda6]/85 leading-none">
+          {hud.immunityActive ? 'Miễn' : 'Lực'}
+        </span>
+      </div>
+
+      {/* Right Vertical Tụ Khí Gauge (Outside Lane 3) */}
+      <div
+        aria-label={`Tụ Khí ${hud.fever}/100`}
+        className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 rounded-2xl border px-1.5 py-2 backdrop-blur-md transition-shadow ${
+          hud.fever >= 100 && !hud.feverLocked
+            ? 'tukhi-rainbow-flash bg-[#1a120a]/60'
+            : 'border-[#d4a24c]/25 bg-[#0d0a08]/40'
+        }`}
+      >
+        <Zap
+          className={`h-3.5 w-3.5 ${
+            hud.fever >= 100 && !hud.feverLocked
+              ? 'text-[#fde047] animate-pulse'
+              : 'text-[#f5b942]'
+          }`}
+        />
+        <div className="relative h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
+          <div
+            className={`absolute inset-x-0 bottom-0 rounded-full transition-[height] duration-150 ${
+              hud.feverLocked
+                ? 'bg-gradient-to-t from-[#475569] to-[#94a3b8]'
+                : hud.fever >= 100
+                ? 'tukhi-rainbow-fill'
+                : 'bg-gradient-to-t from-[#92400e] via-[#d4a24c] to-[#f3cf7a]'
+            }`}
+            style={{ height: `${feverPct}%` }}
+          >
+            {feverPct > 4 && <div className="h-0.5 w-full bg-white/75" />}
+          </div>
+        </div>
+        <span
+          className={`font-mono text-[9px] font-extrabold tabular-nums leading-none ${
+            hud.fever >= 100 && !hud.feverLocked ? 'text-[#fef08a]' : 'text-[#f3cf7a]'
+          }`}
+        >
+          {hud.fever}%
+        </span>
+        <span className="text-[8px] font-semibold text-[#cbbda6]/85 leading-none">
+          {hud.feverLocked ? 'Khóa' : 'Tụ Khí'}
+        </span>
+      </div>
+
+      {/* Unobstructed Character Dialogue Strip (Below Trống Đồng, Above Rune Dock) */}
+      {hud.dialogue && hud.gameState === 'PLAYING' && (
+        <div className="pointer-events-none absolute inset-x-3 bottom-[62px] flex justify-center">
+          <div className="w-full max-w-[356px] rounded-xl border border-white/12 bg-[#0d0a08]/58 px-3 py-1.5 backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.42)]">
+            <div className="flex items-start gap-2">
+              <span
+                className={`mt-0.5 shrink-0 text-[10px] font-extrabold uppercase tracking-wide ${
+                  hud.dialogue.accent === 'jade'
+                    ? 'text-[#38d9c0]'
+                    : hud.dialogue.accent === 'crimson'
+                    ? 'text-[#f87171]'
+                    : 'text-[#f3cf7a]'
+                }`}
+              >
+                {hud.dialogue.speaker}:
+              </span>
+              <p className="text-[11px] font-medium leading-snug text-[#f4ede2]">
+                {hud.dialogue.text}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Compact Translucent Rune Dock & Support Skill Trigger */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 flex items-end justify-between gap-2">
+        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-[#0d0a08]/36 px-2 py-1 backdrop-blur-md">
+          {level.allowedSymbols.map((symId) => {
+            const sym = getEffectiveSymbol(symId);
+            if (!sym) return null;
+            return (
+              <div key={symId} className="flex flex-col items-center gap-0.5 px-1">
+                <SymbolGlyph symbolId={symId} size={18} strokeWidth={10} />
+                <span className="text-[9px] font-medium text-[#cbbda6]/90">{sym.displayName}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {(() => {
+          const itemIconSrc = resolveImageSrc(`item_${equippedItem.itemId}` as ImageSlotKey);
+          return (
+            <button
+              type="button"
+              onClick={handleActivateItem}
+              disabled={!itemReady}
+              className={`pointer-events-auto flex min-h-[44px] items-center gap-2 rounded-xl px-3 py-1.5 text-left transition-all backdrop-blur-md ${
+                itemReady
+                  ? 'tukhi-rainbow-flash border bg-[#d49b38]/92 text-[#191106] cursor-pointer'
+                  : 'border border-white/12 bg-[#0d0a08]/40 text-[#cbbda6]/85 cursor-not-allowed'
+              }`}
+            >
+              {itemIconSrc ? (
+                <img
+                  src={itemIconSrc}
+                  alt={equippedItem.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-5 w-5 shrink-0 rounded object-contain"
+                />
+              ) : (
+                <Sparkles className={`h-4 w-4 shrink-0 ${itemReady ? 'text-[#191106]' : 'text-[#d4a24c]/75'}`} />
+              )}
+              <div className="flex flex-col leading-tight">
+                <span className="text-[11px] font-extrabold whitespace-nowrap">
+                  {equippedItem.displayName}
+                </span>
+                <span className="text-[10px] font-mono font-bold tabular-nums">
+                  {hud.itemCooldownRemaining > 0
+                    ? `Hồi ${Math.ceil(hud.itemCooldownRemaining)}s`
+                    : hud.itemUsesRemaining <= 0
+                    ? 'Hết lượt'
+                    : hud.fever < equippedItem.feverCost
+                    ? `Tụ Khí ${hud.fever}/100`
+                    : `Kích hoạt (${hud.itemUsesRemaining})`}
+                </span>
+              </div>
+            </button>
+          );
+        })()}
+      </div>
+
+      {/* PHASE TRANSITION OVERLAY */}
+      {hud.gameState === 'PHASE_TRANSITION' && hud.bossInfo && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0c0807]/80 backdrop-blur-xs p-6 text-center">
+          <p className="text-xs font-bold tracking-wider text-[#f87171]">Chuyển Giai Đoạn</p>
+          <h2 className="mt-1 font-display text-4xl font-bold text-[#faf0dc]">
+            Xương Cuồng Nổi Giận
+          </h2>
+          <p className="mt-2 text-sm text-[#cbbda6]">
+            Giai đoạn 2 bắt đầu sau {Math.ceil(hud.bossInfo.transitionRemaining)} giây...
+          </p>
+        </div>
+      )}
+
+      {/* UI07 PAUSE MODAL */}
+      {hud.gameState === 'PAUSED' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/85 backdrop-blur-xs p-6">
+          <div className="game-panel w-full max-w-xs rounded-2xl p-6 text-center">
+            <h2 className="font-display text-3xl font-bold text-[#faf0dc]">Tạm Dừng</h2>
+            <p className="mt-1 text-sm text-[#cbbda6]">
+              Đồng hồ chiến đấu và quái vật đã dừng lại.
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handlePauseToggle}
+                className="game-btn-gold w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
+              >
+                Tiếp Tục Chiến Đấu
+              </button>
+              <button
+                type="button"
+                onClick={onRestartLevel}
+                className="game-btn-wood w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-bold text-[#f4ede2] flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Chơi Lại Màn
+              </button>
+              <button
+                type="button"
+                onClick={onExitToMenu}
+                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] cursor-pointer"
+              >
+                Thoát Ra Bản Đồ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* UI08 REVIVAL POPUP */}
+      {hud.gameState === 'REVIVE_PROMPT' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/88 backdrop-blur-xs p-6">
+          <div className="game-panel w-full max-w-xs rounded-2xl border-[#38d9c0]/45 p-6 text-center">
+            <h2 className="font-display text-3xl font-bold text-[#faf0dc]">
+              Trống Đồng Cạn Linh Lực
+            </h2>
+            <p className="mt-2 text-sm text-[#cbbda6]">
+              Bạn đang có <span className="font-semibold text-[#38d9c0]">{saveState.consumableInventory.IT04} Hồi Mạch Ngọc</span>.
+              Dùng ngay để hồi 40% Linh Lực, dọn quái hiện tại và nhận 3 giây bảo hộ?
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleReviveDecision(true)}
+                className="game-btn-jade w-full min-h-[48px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
+              >
+                Dùng Hồi Mạch Ngọc (1 lượt)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReviveDecision(false)}
+                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] cursor-pointer"
+              >
+                Từ chối
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* UI10 DEFEAT MODAL */}
+      {hud.gameState === 'DEFEAT' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/88 backdrop-blur-xs p-6">
+          <div className="game-panel w-full max-w-xs rounded-2xl border-[#ef4444]/45 p-6 text-center">
+            <p className="text-xs font-bold text-[#f87171]">Linh Lực Đã Cạn</p>
+            <h2 className="mt-1 font-display text-3xl font-bold text-[#faf0dc]">
+              Thất Bại
+            </h2>
+            <p className="mt-2 text-sm text-[#cbbda6]">
+              Điểm đạt được: <span className="font-mono font-bold text-[#faf0dc] tabular-nums">{hud.score.toLocaleString('vi-VN')}</span>.
+              Linh Đồng trong trận chưa thắng sẽ không được cộng vào ví.
+            </p>
+            {level.levelType === 'BOSS' && saveState.currentCheckpoint && (
+              <p className="mt-2 text-xs text-[#d4a24c]">
+                Checkpoint Long Mạch vẫn được giữ nguyên.
+              </p>
+            )}
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onRestartLevel}
+                className="game-btn-crimson w-full min-h-[48px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
+              >
+                Thử Lại Màn Này
+              </button>
+              <button
+                type="button"
+                onClick={onOpenShop}
+                className="game-btn-gold w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
+              >
+                Ghé Tiệm Mộc Lan
+              </button>
+              <button
+                type="button"
+                onClick={onExitToMenu}
+                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] cursor-pointer"
+              >
+                Quay Về Bản Đồ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Canvas 2D Renderer (1080 x 1920 logical coordinates)
+// ============================================================
+function renderArena(
+  canvas: HTMLCanvasElement | null,
+  sim: {
+    gameplayTime: number;
+    spirit: number;
+    maxSpirit: number;
+    immunityUntil: number;
+    slowUntil: number;
+    drumShakeTimer: number;
+    hitVignetteTimer: number;
+    lamCastTimer: number;
+    lamAnim: LamAnimState;
+    enemies: EnemyInstance[];
+    particles: Particle[];
+    banners: FloatingBanner[];
+    beams: CastBeam[];
+    ripples: RippleEffect[];
+    ambientMotes: AmbientMote[];
+    currentStroke: Point2D[];
+    completedStrokes: Point2D[][];
+    feedbackTrail: { strokes: Point2D[][]; color: string; alpha: number }[];
+    bossPhaseIndex: number;
+    bossSequenceUnlocked: boolean;
+    bossAttackPhase: BossAttackPhase;
+    bossHitFlash: number;
+  },
+  level: LevelDefinition
+) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const isImmune = sim.gameplayTime < sim.immunityUntil;
+  const isSlowed = sim.gameplayTime < sim.slowUntil;
+  const isTelegraph =
+    level.levelType === 'BOSS' && sim.bossAttackPhase === 'TELEGRAPH';
+
+  // Background gradient or custom background image
+  const customBg = getLoadedImage(level.levelType === 'BOSS' ? 'bgBoss' : 'bgNormal');
+  if (customBg) {
+    const imgRatio = customBg.width / Math.max(1, customBg.height);
+    const canvasRatio = REF_W / REF_H;
+    let drawW = REF_W;
+    let drawH = REF_H;
+    let drawX = 0;
+    let drawY = 0;
+    if (imgRatio > canvasRatio) {
+      drawH = REF_H;
+      drawW = REF_H * imgRatio;
+      drawX = (REF_W - drawW) / 2;
+    } else {
+      drawW = REF_W;
+      drawH = REF_W / Math.max(0.01, imgRatio);
+      drawY = (REF_H - drawH) / 2;
+    }
+    ctx.drawImage(customBg, drawX, drawY, drawW, drawH);
+    const scrim = ctx.createLinearGradient(0, 0, 0, REF_H);
+    if (level.levelType === 'BOSS') {
+      scrim.addColorStop(0, 'rgba(18, 8, 16, 0.28)');
+      scrim.addColorStop(0.5, 'rgba(10, 8, 10, 0.14)');
+      scrim.addColorStop(1, 'rgba(10, 8, 6, 0.24)');
+    } else {
+      scrim.addColorStop(0, 'rgba(10, 8, 6, 0.14)');
+      scrim.addColorStop(0.5, 'rgba(10, 8, 6, 0.06)');
+      scrim.addColorStop(1, 'rgba(10, 8, 6, 0.16)');
+    }
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, REF_W, REF_H);
+  } else {
+    const bg = ctx.createLinearGradient(0, 0, 0, REF_H);
+    bg.addColorStop(0, level.levelType === 'BOSS' ? '#161013' : '#111615');
+    bg.addColorStop(0.65, '#171410');
+    bg.addColorStop(1, '#100d0a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, REF_W, REF_H);
+  }
+
+  // Subtle slow frost tint
+  if (isSlowed) {
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.05)';
+    ctx.fillRect(0, 0, REF_W, REF_H);
+  }
+
+  // Ambient drifting spirit motes (low opacity, unobtrusive atmosphere)
+  for (const m of sim.ambientMotes) {
+    ctx.save();
+    ctx.globalAlpha = m.alpha;
+    ctx.fillStyle = m.color;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Three lane ley-lines (very subtle when custom illustration is present)
+  ctx.save();
+  ctx.strokeStyle = customBg ? 'rgba(212, 162, 76, 0.045)' : 'rgba(212, 162, 76, 0.1)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 22]);
+  for (const lx of [LANES['1'], LANES['2'], LANES['3']]) {
+    ctx.beginPath();
+    ctx.moveTo(lx, SPAWN_Y - 40);
+    ctx.lineTo(lx, DEFENSE_Y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Boss canopy / Xương Cuồng sprite or procedural silhouette at top
+  if (level.levelType === 'BOSS') {
+    ctx.save();
+    const customBoss = getLoadedImage('bossXuongCuong');
+    if (customBoss) {
+      if (isTelegraph) {
+        ctx.shadowColor = '#ef4444';
+        ctx.shadowBlur = 32;
+      }
+      ctx.drawImage(customBoss, REF_W / 2 - 140, 110, 280, 220);
+      if (sim.bossHitFlash > 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath();
+        ctx.arc(REF_W / 2, 220, 110, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      const bossColor =
+        sim.bossHitFlash > 0
+          ? '#fde68a'
+          : isTelegraph
+          ? '#ef4444'
+          : sim.bossSequenceUnlocked
+          ? '#d4a24c'
+          : '#6b4f35';
+
+      ctx.strokeStyle = bossColor;
+      ctx.lineWidth = 10;
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(120, 240);
+      ctx.quadraticCurveTo(320, 120, REF_W / 2, 210);
+      ctx.quadraticCurveTo(760, 120, 960, 240);
+      ctx.stroke();
+
+      ctx.fillStyle = isTelegraph ? 'rgba(239,68,68,0.28)' : 'rgba(212,162,76,0.18)';
+      ctx.beginPath();
+      ctx.arc(REF_W / 2, 215, 78, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      ctx.fillStyle = isTelegraph ? '#fca5a5' : '#e2b25c';
+      ctx.beginPath();
+      ctx.arc(REF_W / 2 - 24, 210, 8, 0, Math.PI * 2);
+      ctx.arc(REF_W / 2 + 24, 210, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Defense Line (Vòng Linh Trận at y = 1310)
+  ctx.save();
+  const lineColor = isImmune
+    ? '#38d9c0'
+    : isTelegraph
+    ? '#ef4444'
+    : '#d4a24c';
+  if (isImmune) {
+    const shieldPulse = 0.22 + Math.sin(sim.gameplayTime * 6) * 0.08;
+    ctx.strokeStyle = `rgba(56, 217, 192, ${shieldPulse})`;
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.moveTo(72, DEFENSE_Y);
+    ctx.quadraticCurveTo(REF_W / 2, DEFENSE_Y - 34, REF_W - 72, DEFENSE_Y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = lineColor;
+  ctx.globalAlpha = isImmune || isTelegraph ? 0.92 : 0.72;
+  ctx.lineWidth = isImmune || isTelegraph ? 6 : 4;
+  ctx.shadowColor = lineColor;
+  ctx.shadowBlur = isImmune || isTelegraph ? 16 : 8;
+  ctx.beginPath();
+  ctx.moveTo(72, DEFENSE_Y);
+  ctx.quadraticCurveTo(REF_W / 2, DEFENSE_Y - 28, REF_W - 72, DEFENSE_Y);
+  ctx.stroke();
+  ctx.restore();
+
+  // Trống Đồng & Lam at y = 1520
+  const shakeX = sim.drumShakeTimer > 0 ? Math.sin(sim.drumShakeTimer * 80) * 12 : 0;
+  const shakeY = sim.drumShakeTimer > 0 ? Math.cos(sim.drumShakeTimer * 60) * 7 : 0;
+  const drumX = REF_W / 2 + shakeX;
+  const drumY = DEFENSE_Y + 210 + shakeY;
+
+  ctx.save();
+  const customDrum = getLoadedImage('trongDong');
+  const drumRadius = 132;
+  if (customDrum) {
+    if (isImmune) {
+      ctx.shadowColor = '#38d9c0';
+      ctx.shadowBlur = 16;
+    }
+    ctx.drawImage(
+      customDrum,
+      drumX - drumRadius,
+      drumY - drumRadius,
+      drumRadius * 2,
+      drumRadius * 2
+    );
+  } else {
+    ctx.fillStyle = 'rgba(38, 29, 18, 0.9)';
+    ctx.strokeStyle = isImmune ? '#38d9c0' : '#d4a24c';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(drumX, drumY, drumRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(212, 162, 76, 0.4)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(drumX, drumY, drumRadius * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = isImmune ? '#38d9c0' : '#d4a24c';
+    ctx.beginPath();
+    const rays = 12;
+    for (let i = 0; i < rays * 2; i++) {
+      const r = i % 2 === 0 ? 54 : 22;
+      const ang = (Math.PI * i) / rays + sim.gameplayTime * 0.15;
+      const px = drumX + Math.cos(ang) * r;
+      const py = drumY + Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Lam (Protagonist) casting aura (subtle)
+  if (sim.lamCastTimer > 0) {
+    ctx.strokeStyle = '#38d9c0';
+    ctx.lineWidth = 3.5;
+    ctx.globalAlpha = (sim.lamCastTimer / 0.45) * 0.5;
+    ctx.beginPath();
+    ctx.arc(LAM_ANCHOR_X, LAM_ANCHOR_Y - 72, 48 + (0.45 - sim.lamCastTimer) * 70, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Lam custom single-image override OR 5-clip animated spritesheet
+  const customLam = getLoadedImage('heroLam');
+  if (customLam) {
+    ctx.drawImage(customLam, REF_W / 2 - 58, DEFENSE_Y + 26, 116, 116);
+  } else {
+    const drewSheet = drawLamSprite(
+      ctx,
+      sim.lamAnim,
+      LAM_ANCHOR_X,
+      LAM_ANCHOR_Y,
+      LAM_DRAW_SIZE
+    );
+    if (!drewSheet) {
+      ctx.fillStyle = '#38d9c0';
+      ctx.beginPath();
+      ctx.arc(REF_W / 2, DEFENSE_Y + 70, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f766e';
+      ctx.beginPath();
+      ctx.moveTo(REF_W / 2 - 30, DEFENSE_Y + 128);
+      ctx.lineTo(REF_W / 2, DEFENSE_Y + 84);
+      ctx.lineTo(REF_W / 2 + 30, DEFENSE_Y + 128);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Cast beams (crisp dual-layer spirit arcs + origin/impact spark)
+  for (const beam of sim.beams) {
+    const t = Math.max(0, beam.life / Math.max(0.01, beam.maxLife));
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = t * 0.76;
+    ctx.strokeStyle = beam.color;
+    ctx.lineWidth = 7 * t + 2;
+    ctx.shadowColor = beam.color;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(beam.fromX, beam.fromY);
+    ctx.lineTo(beam.toX, beam.toY);
+    ctx.stroke();
+
+    ctx.globalAlpha = t * 0.92;
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 2.4 * t + 0.8;
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(beam.fromX, beam.fromY);
+    ctx.lineTo(beam.toX, beam.toY);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(beam.fromX, beam.fromY, 7 * t, 0, Math.PI * 2);
+    ctx.arc(beam.toX, beam.toY, 9 * t, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Enemies
+  for (const enemy of sim.enemies) {
+    const edef = ENEMY_MAP.get(enemy.enemyId);
+    if (!edef) continue;
+
+    ctx.save();
+    let scale = 1;
+    let alpha = 1;
+    if (enemy.state === 'SPAWNING') {
+      const p = 1 - enemy.stateTimer / Math.max(0.01, edef.spawnDuration);
+      scale = 0.4 + 0.6 * p;
+      alpha = p;
+    } else if (enemy.state === 'KILLED' || enemy.state === 'CONTACT') {
+      const p = enemy.stateTimer / Math.max(0.01, edef.deathDuration);
+      scale = enemy.state === 'KILLED' ? 1 + (1 - p) * 0.45 : 0.7 * p;
+      alpha = Math.max(0, p);
+    }
+
+    ctx.translate(enemy.x, enemy.y);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alpha;
+
+    const customSprite = getLoadedImage(`enemy_${enemy.enemyId}` as ImageSlotKey);
+    if (customSprite) {
+      const sprSize = enemy.enemyId === 'EN03' ? 124 : 104;
+      ctx.drawImage(customSprite, -sprSize / 2, -sprSize / 2, sprSize, sprSize);
+      if (enemy.hitFlash > 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath();
+        ctx.arc(0, 0, sprSize * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      const bodyColor =
+        enemy.hitFlash > 0
+          ? '#ffffff'
+          : enemy.enemyId === 'EN02'
+          ? '#f97316'
+          : enemy.enemyId === 'EN03'
+          ? '#84cc16'
+          : '#38bdf8';
+
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      if (enemy.enemyId === 'EN03') {
+        ctx.roundRect(-44, -44, 88, 88, 18);
+      } else if (enemy.enemyId === 'EN02') {
+        ctx.moveTo(0, -48);
+        ctx.lineTo(38, 18);
+        ctx.lineTo(0, 44);
+        ctx.lineTo(-38, 18);
+        ctx.closePath();
+      } else {
+        ctx.arc(0, 0, 38, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      ctx.fillStyle = '#12100e';
+      ctx.beginPath();
+      ctx.arc(-12, -4, 6, 0, Math.PI * 2);
+      ctx.arc(12, -4, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Enemy name label below (subtle & compact)
+    ctx.fillStyle = 'rgba(244, 237, 226, 0.62)';
+    ctx.font = '500 18px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(edef.displayName, 0, 58);
+
+    // Symbol medallions above enemy (clean translucent backing)
+    const symCount = enemy.symbols.length;
+    const spacing = 78;
+    const startX = -((symCount - 1) * spacing) / 2;
+    enemy.symbols.forEach((symId, idx) => {
+      const symDef = getEffectiveSymbol(symId);
+      if (!symDef) return;
+      const sx = startX + idx * spacing;
+      const sy = -90;
+
+      ctx.fillStyle = 'rgba(18, 14, 10, 0.78)';
+      ctx.strokeStyle = symDef.color;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 31, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const customSymImg = getLoadedImage(`sym_${symId}` as ImageSlotKey);
+      if (customSymImg) {
+        ctx.drawImage(customSymImg, sx - 20, sy - 20, 40, 40);
+      } else {
+        ctx.save();
+        ctx.translate(sx - 20, sy - 20);
+        ctx.strokeStyle = symDef.color;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const firstTemplate = symDef.gestureTemplates[0];
+        if (firstTemplate) {
+          for (const stroke of firstTemplate) {
+            if (stroke.length < 2) continue;
+            ctx.beginPath();
+            ctx.moveTo(stroke[0].x * 40, stroke[0].y * 40);
+            for (let p = 1; p < stroke.length; p++) {
+              ctx.lineTo(stroke[p].x * 40, stroke[p].y * 40);
+            }
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    });
+
+    ctx.restore();
+  }
+
+  // Expanding crisp ripple rings (impact / skill / defense shock)
+  for (const r of sim.ripples) {
+    const t = Math.max(0, r.life / Math.max(0.01, r.maxLife));
+    ctx.save();
+    ctx.globalAlpha = t * 0.65;
+    ctx.strokeStyle = r.color;
+    ctx.lineWidth = Math.max(1, r.lineWidth * t);
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Particles (clean & crisp)
+  for (const p of sim.particles) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, (p.life / p.maxLife) * 0.78);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(2.5, p.size * 0.75), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Top & Bottom edge fog overlays (enemies emerge out of top mist; bottom mist curls at foot)
+  const fogTopImg = getLoadedImage('fogTop');
+  if (fogTopImg) {
+    ctx.save();
+    ctx.globalAlpha = 0.88 + Math.sin(sim.gameplayTime * 0.65) * 0.1;
+    const driftX = Math.sin(sim.gameplayTime * 0.35) * 14;
+    ctx.drawImage(fogTopImg, driftX - 18, 0, REF_W + 36, REF_H);
+    ctx.restore();
+  }
+
+  const fogBottomImg = getLoadedImage('fogBottom');
+  if (fogBottomImg) {
+    const fogBottomSrc = resolveImageSrc('fogBottom');
+    const isJpegFog =
+      fogBottomSrc.toLowerCase().endsWith('.jpg') ||
+      fogBottomSrc.toLowerCase().endsWith('.jpeg') ||
+      fogBottomSrc.startsWith('data:image/jpeg');
+    ctx.save();
+    if (isJpegFog) {
+      ctx.globalCompositeOperation = 'screen';
+    }
+    ctx.globalAlpha = 0.8 + Math.sin(sim.gameplayTime * 0.55 + 1.2) * 0.12;
+    const driftX = Math.cos(sim.gameplayTime * 0.3) * 16;
+    ctx.drawImage(fogBottomImg, driftX - 20, 0, REF_W + 40, REF_H);
+    ctx.restore();
+  }
+
+  // Subtle screen-edge crimson flash on drum hit (keeps center unobstructed)
+  if (sim.hitVignetteTimer > 0) {
+    const vt = (sim.hitVignetteTimer / 0.34) * 0.42;
+    const edgeGrad = ctx.createRadialGradient(
+      REF_W / 2,
+      REF_H / 2,
+      REF_W * 0.38,
+      REF_W / 2,
+      REF_H / 2,
+      REF_H * 0.65
+    );
+    edgeGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+    edgeGrad.addColorStop(1, `rgba(220, 38, 38, ${vt})`);
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(0, 0, REF_W, REF_H);
+  }
+
+  // Floating combat banners (clean typography)
+  for (const b of sim.banners) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, b.life / (b.maxLife * 0.6)));
+    ctx.fillStyle = b.color;
+    ctx.font = '700 28px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 6;
+    ctx.fillText(b.text, b.x, b.y);
+    if (b.subtext) {
+      ctx.fillStyle = '#f4ede2';
+      ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(b.subtext, b.x, b.y + 28);
+    }
+    ctx.restore();
+  }
+
+  // Fading feedback gesture trails
+  for (const trail of sim.feedbackTrail) {
+    drawStrokeSet(ctx, trail.strokes, trail.color, trail.alpha * 0.82);
+  }
+  // Active completed strokes waiting for 2nd stroke
+  if (sim.completedStrokes.length > 0) {
+    drawStrokeSet(ctx, sim.completedStrokes, '#e2b25c', 0.9);
+  }
+  // Live pointer stroke
+  if (sim.currentStroke.length > 1) {
+    drawStrokeSet(ctx, [sim.currentStroke], '#f5e1a4', 0.96);
+  }
+}
+
+function drawStrokeSet(
+  ctx: CanvasRenderingContext2D,
+  strokes: Point2D[][],
+  color: string,
+  alpha: number
+) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (const s of strokes) {
+    if (s.length < 2) continue;
+
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 11;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(s[0].x, s[0].y);
+    for (let i = 1; i < s.length; i++) {
+      ctx.lineTo(s[i].x, s[i].y);
+    }
+    ctx.stroke();
+
+    // Subtle luminous calligraphy core
+    ctx.globalAlpha = Math.max(0, alpha * 0.72);
+    ctx.strokeStyle = '#fffbeb';
+    ctx.lineWidth = 3.2;
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(s[0].x, s[0].y);
+    for (let i = 1; i < s.length; i++) {
+      ctx.lineTo(s[i].x, s[i].y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}

@@ -1,0 +1,54 @@
+{
+  "arena": {
+    "referenceWidth": 1080,
+    "referenceHeight": 1920,
+    "spawnY": 350,
+    "defenseLineY": 1310,
+    "travelDistance": 960,
+    "lanes": {
+      "1": 216,
+      "2": 540,
+      "3": 864
+    },
+    "baseSpeed": 80,
+    "queueSpawnMinInterval": 0.25
+  },
+  "recognition": {
+    "resamplePointsPerStroke": 64,
+    "maxDrawTimeSeconds": 3.0,
+    "nextStrokeWaitSeconds": 0.3,
+    "minPathLength": 60,
+    "threshold": 0.80,
+    "minGapBetweenTopTwo": 0.08,
+    "processCooldownSeconds": 0.15,
+    "allowScale": true,
+    "allowTranslation": true,
+    "allowFreeRotation": false
+  },
+  "fever": {
+    "maxFever": 100,
+    "initialFever": 0,
+    "feverPerValidCast": 10,
+    "feverGainCooldown": 0.8,
+    "feverDecay": 0
+  },
+  "multiKill": [
+    { "minKills": 1, "maxKills": 1, "label": "Single", "scoreMultiplier": 1.0, "coinBonus": 0 },
+    { "minKills": 2, "maxKills": 2, "label": "Double", "scoreMultiplier": 1.2, "coinBonus": 1 },
+    { "minKills": 3, "maxKills": 3, "label": "Triple", "scoreMultiplier": 1.5, "coinBonus": 3 },
+    { "minKills": 4, "maxKills": 4, "label": "Quad", "scoreMultiplier": 1.8, "coinBonus": 5 },
+    { "minKills": 5, "maxKills": 999, "label": "Multi Kill", "scoreMultiplier": 2.0, "coinBonus": 8 }
+  ],
+  "replayMultipliers": {
+    "victoryReward": 0.3,
+    "enemyKillCoins": 0.5,
+    "multiKillCoins": 0.5
+  },
+  "restorationBossBuffs": {
+    "DS_01": {
+      "locationIndex": 1,
+      "summonSpeedMultiplier": 0.9,
+      "label": "Giảm 10% tốc độ quái triệu hồi"
+    }
+  }
+}
