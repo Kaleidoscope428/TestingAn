@@ -1,0 +1,6 @@
+{
+ "id":"MaDa","version":6,"frameWidth":256,"frameHeight":256,
+ "anchorPx":[128,236],"order":"row-major",
+ "clips":{"move":{"image":"sheets/move.png","columns":8,"rows":8,"count":60,"fps":30,"loop":true,"next":null,
+ "layers":["layers/back.png","layers/body.png","layers/front.png"],"waterOpacityBaked":0.4}}
+}

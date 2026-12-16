@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40" viewBox="0 0 60 40"><defs>
+<linearGradient id="gold" x2="0" y2="100%"><stop stop-color="#fff599"/><stop offset=".18" stop-color="#d79735"/><stop offset=".46" stop-color="#ffdf77"/><stop offset=".7" stop-color="#b57621"/><stop offset="1" stop-color="#ffda6e"/></linearGradient>
+<radialGradient id="paper" rx=".7" r=".73"><stop stop-color="#fff2c9"/><stop offset=".67" stop-color="#f9e2ab"/><stop offset=".9" stop-color="#e5bf7c"/><stop offset="1" stop-color="#b7783f"/></radialGradient>
+<linearGradient id="lac" x2="0" y2="100%"><stop stop-color="#234846"/><stop offset="1" stop-color="#122b2b"/></linearGradient>
+<filter id="fibers"><feTurbulence type="fractalNoise" baseFrequency=".43 .85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter></defs><path d="M4 6L30 33L56 6L30 15Z" stroke="#6e3814" stroke-width="4" stroke-linejoin="round" fill="url(#gold)"/></svg>

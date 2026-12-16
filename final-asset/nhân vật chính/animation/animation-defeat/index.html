@@ -1,0 +1,20 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hộ Mạch · Lam</title>
+<style>
+*{box-sizing:border-box}body{background:#142321;color:#ffe4ab;margin:0;display:grid;place-items:center;min-height:100svh;font:16px system-ui}main{width:min(92vw,420px);text-align:center;touch-action:none;user-select:none;padding:16px 0}header{display:flex;justify-content:space-between;letter-spacing:3px;font:bold 12px system-ui;margin:0 0 16px}section{background:radial-gradient(ellipse at 50% 62%,#ffdf9c,#d5a767 74%,#a87947);border:2px solid #f0cc84;border-radius:46% 46% 9px 9px;padding:24px 0 15px;color:#35251e}h1{margin:0;font:38px Georgia}canvas{display:block;margin:auto;width:min(75vw,43svh,320px)}strong{font-size:18px}button{touch-action:none;width:100%;padding:16px 0;border:0;border-radius:8px;margin-top:16px;background:#ffdc91;color:#37271e;font:bold 17px system-ui;cursor:pointer}button:active{background:#efb75c}footer{font-size:14px;color:#c0cebf;margin-top:12px}
+
+nav{display:flex;gap:10px}nav button{color:#f9e6bd;background:#2a4441;font-size:15px;padding:12px 0;margin-top:9px}button:disabled{opacity:.55;cursor:default}canvas{width:min(76vw,40svh,320px)}section{padding-top:16px}button{margin-top:12px}footer{line-height:1.5}
+</style><main><header><span>HỘ MẠCH</span><span>V10</span></header><section><h1>Lam</h1><canvas width="256" height="256"></canvas><strong>Đang tải…</strong></section><button disabled id="lose">Đánh bại Lam</button><nav><button disabled id="charge">Tụ lực</button><button disabled id="reset">Đứng lại</button></nav><footer>Thử đánh bại Lam khi đứng nghỉ hoặc đang tụ lực.</footer></main>
+<script src="assets.js"></script><script src="player.js"></script><script>
+const $=s=>document.querySelector(s),ctx=$('canvas').getContext('2d'),statusText=$('strong')
+createLam(LAM,e=>{if(e.name==='defeat_end')statusText.textContent='Bại trận'}).then(lam=>{
+ const lose=$('#lose'),reset=$('#reset'),charge=$('#charge')
+ let prev=performance.now()
+ function init(){lam.reset();lose.disabled=charge.disabled=reset.disabled=false;statusText.textContent='Đứng nghỉ'}
+ init()
+ charge.onclick=()=>{lam.beginDraw();statusText.textContent='Tụ lực';charge.disabled=true}
+ reset.onclick=init
+ lose.onclick=()=>{lam.defeat();lose.disabled=charge.disabled=true;statusText.textContent='Khuỵu xuống'}
+ function tick(t){lam.update(Math.min(100,t-prev));prev=t;ctx.clearRect(0,0,256,256);lam.render(ctx,128,247);requestAnimationFrame(tick)}
+ requestAnimationFrame(tick)
+})
+</script></html>

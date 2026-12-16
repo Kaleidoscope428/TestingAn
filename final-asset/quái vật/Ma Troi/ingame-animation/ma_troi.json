@@ -1,0 +1,6 @@
+{
+ "id":"MaTroi","version":2,"frameWidth":256,"frameHeight":256,
+ "anchorPx":[128,224],"order":"row-major","speedMultiplier":1.8,
+ "clips":{"move":{"image":"sheets/move.png","columns":8,"rows":8,"count":60,"fps":30,"loop":true,"next":null,
+ "layers":["layers/body.png","layers/sparks.png"]}}
+}

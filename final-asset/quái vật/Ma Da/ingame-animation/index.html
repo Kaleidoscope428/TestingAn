@@ -1,0 +1,25 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hộ Mạch · Ma Da</title>
+<style>
+*{box-sizing:border-box}body{background:#101e20;color:#ffe8b6;display:grid;place-items:center;margin:0;min-height:100svh;font:15px system-ui}main{width:min(94vw,418px);padding:15px 0}header,footer,nav{display:flex;justify-content:space-between;align-items:center;gap:7px}header{letter-spacing:2px;font:bold 12px system-ui}h1{font:36px Georgia;margin:10px 0}span{color:#a4cbc5}canvas{width:100%;display:block;border-radius:15px;background:radial-gradient(ellipse,#ffedc7,#caa273);margin-bottom:12px}button,select{background:#234042;color:#fff0d0;border:1px solid #49716c;border-radius:9px;font:inherit;padding:11px 6px;flex:1;cursor:pointer}button:first-child{background:#efce89;color:#242019}footer{margin-top:16px;font-size:14px}input{accent-color:#efce89}</style>
+<main><header>HỘ MẠCH<span>ENM–001　/　V6</span></header><h1>Ma Da</h1>
+<canvas width="540" height="640"></canvas><nav><button id="pause">Tạm dừng</button><button id="view">Lên sân</button><select aria-label="Tốc độ"><option value=".5">× 0.5</option><option value="1" selected>× 1</option><option value="1.5">× 1.5</option></select></nav>
+<footer><label><input type="checkbox" checked> Xoáy xanh</label><span>60 khung · 30 fps · 2 giây</span></footer></main>
+<script src="assets.js"></script><script src="player.js"></script><script>
+const ctx=document.querySelector('canvas').getContext('2d'),btn=document.querySelector('#pause'),mode=document.querySelector('#view'),speed=document.querySelector('select'),water=document.querySelector('input')
+let playing=true,game=false,travel=0
+btn.onclick=()=>{playing=!playing;btn.textContent=playing?'Tạm dừng':'Tiếp tục'}
+mode.onclick=()=>{game=!game;travel=0;mode.textContent=game?'Phóng to':'Lên sân'}
+const bg=new Image();bg.src=SCENE
+Promise.all([createMaDa(DATA,'',true),bg.decode()]).then(([mob])=>{
+ let prev=performance.now()
+ function draw(now){
+  const dt=Math.min(100,now-prev)*Number(speed.value);prev=now
+  if(playing){mob.update(dt);travel=(travel+dt)%6000}
+  ctx.clearRect(0,0,540,640)
+  if(game)ctx.drawImage(bg,0,-60)
+  mob.render(ctx,270,game?110+travel/6000*510:554,game?.33:2.06,water.checked?1:0)
+  requestAnimationFrame(draw)
+ }
+ requestAnimationFrame(draw)
+})
+</script></html>

@@ -1,0 +1,20 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hộ Mạch · Lam</title>
+<style>
+*{box-sizing:border-box}body{background:#142321;color:#ffe4ab;margin:0;display:grid;place-items:center;min-height:100svh;font:16px system-ui}main{width:min(92vw,420px);text-align:center;touch-action:none;user-select:none;padding:16px 0}header{display:flex;justify-content:space-between;letter-spacing:3px;font:bold 12px system-ui;margin:0 0 16px}section{background:radial-gradient(ellipse at 50% 62%,#ffdf9c,#d5a767 74%,#a87947);border:2px solid #f0cc84;border-radius:46% 46% 9px 9px;padding:24px 0 15px;color:#35251e}h1{margin:0;font:38px Georgia}canvas{display:block;margin:auto;width:min(75vw,43svh,320px)}strong{font-size:18px}button{touch-action:none;width:100%;padding:16px 0;border:0;border-radius:8px;margin-top:16px;background:#ffdc91;color:#37271e;font:bold 17px system-ui;cursor:pointer}button:active{background:#efb75c}footer{font-size:14px;color:#c0cebf;margin-top:12px}
+</style><main><header><span>HỘ MẠCH</span><span>V09</span></header><section><h1>Lam</h1><canvas width="256" height="256"></canvas><strong>Đang tải…</strong></section><button disabled>Giữ để tụ lực · Thả để bắn</button><footer>Chạm và giữ trong khung hoặc nhấn phím cách</footer></main>
+<script src="assets.js"></script><script src="player.js"></script>
+<script>
+const main=document.querySelector('main'),ctx=document.querySelector('canvas').getContext('2d'),statusText=document.querySelector('strong')
+const labels={idle:'Đứng nghỉ',raise:'Giơ tay',charge:'Tụ lực',cast:'Phóng chiêu',recover:'Thu tay'}
+createLam(LAM).then(lam=>{
+ document.querySelector('button').disabled=false
+ let last=performance.now(),pointer=null
+ function tick(t){lam.update(t-last);last=t;ctx.clearRect(0,0,256,256);lam.render(ctx,128,247);statusText.textContent=labels[lam.state];requestAnimationFrame(tick)}
+ requestAnimationFrame(tick)
+ main.onpointerdown=e=>{if(pointer===null&&e.button===0){pointer=e.pointerId;main.setPointerCapture(pointer);lam.beginDraw()}}
+ main.onpointerup=main.onpointercancel=e=>{if(e.pointerId===pointer){pointer=null;lam.finishDraw(e.type==='pointerup')}}
+ window.onkeydown=e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)lam.beginDraw()}}
+ window.onkeyup=e=>{if(e.code==='Space')lam.finishDraw()}
+ window.onblur=()=>{pointer=null;lam.finishDraw(false)}
+})
+</script></html>

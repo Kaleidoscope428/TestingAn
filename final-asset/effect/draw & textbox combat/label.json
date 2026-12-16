@@ -1,0 +1,81 @@
+{
+  "height": 96,
+  "left": 28,
+  "right": 28,
+  "centerSource": 32,
+  "slot": 64,
+  "anchor": "center",
+  "fps": 30,
+  "loop": false,
+  "collapseMs": 135,
+  "vanishDelayMs": {
+    "single": 0,
+    "multi": 300
+  },
+  "burn": {
+    "width": 96,
+    "height": 128,
+    "columns": 3,
+    "rows": 3,
+    "count": 9,
+    "durationMs": 300,
+    "files": {
+      "V": "fx/burn_V.png",
+      "C": "fx/burn_C.png",
+      "L": "fx/burn_L.png",
+      "Z": "fx/burn_Z.png",
+      "^": "fx/burn_caret.png",
+      "S": "fx/burn_S.png",
+      "O": "fx/burn_O.png",
+      "W": "fx/burn_W.png"
+    }
+  },
+  "vanish": {
+    "durationMs": 500,
+    "count": 15,
+    "columns": 5,
+    "rows": 3,
+    "frames": {
+      "1": {
+        "image": "fx/vanish_1.png",
+        "width": 168,
+        "height": 160
+      },
+      "2": {
+        "image": "fx/vanish_2.png",
+        "width": 232,
+        "height": 160
+      },
+      "3": {
+        "image": "fx/vanish_3.png",
+        "width": 296,
+        "height": 160
+      },
+      "4": {
+        "image": "fx/vanish_4.png",
+        "width": 360,
+        "height": 160
+      },
+      "5": {
+        "image": "fx/vanish_5.png",
+        "width": 424,
+        "height": 160
+      },
+      "6": {
+        "image": "fx/vanish_6.png",
+        "width": 488,
+        "height": 160
+      },
+      "7": {
+        "image": "fx/vanish_7.png",
+        "width": 552,
+        "height": 160
+      },
+      "8": {
+        "image": "fx/vanish_8.png",
+        "width": 616,
+        "height": 160
+      }
+    }
+  }
+}

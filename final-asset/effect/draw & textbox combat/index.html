@@ -1,0 +1,18 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hộ Mạch · Khung lam ngọc</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101e1e;color:#def8ed;font:16px/1.55 system-ui;display:grid;place-items:center;min-height:100svh}main{width:min(94%,850px);display:flex;align-items:center;gap:6%;padding:18px 0}canvas{width:min(46%,46svh);border:1px solid #559f90;border-radius:16px}section{flex:1}small{letter-spacing:3px;color:#c4cb9f}h1{font:36px Georgia;margin:.45em 0}p{color:#d9d4bf}nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}button{font:600 16px system-ui;color:inherit;border:1px solid #4b8177;background:#243734;border-radius:8px;padding:11px;cursor:pointer}button:hover{border-color:#ffe080}input{width:100%;accent-color:#74dec6}footer{display:flex;gap:10px;margin-top:16px}footer button{flex:1}#kill{background:#74dec6;color:#291d14}@media(max-width:650px){main{flex-direction:column;gap:14px}canvas{width:min(66%,31svh)}section{width:94%}h1{font-size:24px}small,p{display:none}button{padding:8px}}
+</style><main><canvas width="540" height="960"></canvas><section><small>HỘ MẠCH　/　UI–001</small><h1>Khung lam ngọc</h1><p>Chọn dấu để thiêu chữ bằng ánh vàng. Khung nhiều dấu sẽ chờ chữ cuối cháy hết. Khung một dấu tan ngay khi chữ bắt đầu cháy.</p><label>Số ký tự trên Mộc Tinh · <b>4</b><input type="range" min="1" max="8" value="4"></label><nav></nav><footer><button id="kill">Hạ cả ba</button><button id="reset">Đặt lại</button></footer><p>Chữ cháy · 0,3 giây　 Khung tan · 0,5 giây</p></section></main>
+<script src="frame.js"></script><script src="demo/scene.js"></script>
+<script>
+const $=s=>document.querySelector(s),ctx=$('canvas').getContext('2d'),chars='VCLZ^SOW'
+async function load(src){const im=new Image();im.src=window.FILES?.[src]||src;await im.decode();return im}
+battlefield(load,(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h})).then(scene=>{
+ function reset(){$('b').textContent=$('input').value;scene.reset(chars.slice(0,+$('input').value))}
+ for(const k of chars){let btn=document.createElement('button');btn.textContent=k;btn.onclick=()=>scene.hit(k);$('nav').appendChild(btn)}
+ $('#kill').onclick=()=>scene.hit();$('#reset').onclick=reset;$('input').oninput=reset
+ let prev=performance.now()
+ function tick(t){scene.update(t-prev);prev=t;scene.render(ctx,t);requestAnimationFrame(tick)}
+ requestAnimationFrame(tick)
+})
+</script></html>
