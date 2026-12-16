@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pause, RotateCcw, Shield, Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
+import { BookOpen, Pause, RotateCcw, Shield, Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
+import { buildItemTutorialCopy, TUTORIAL_MAP } from '../data/tutorials';
 import {
   CONSTANTS,
   ENEMY_MAP,
@@ -32,9 +33,13 @@ import type {
   LevelDefinition,
   Point2D,
   SaveState,
+  TutorialId,
+  TutorialSpeaker,
   VictorySummary,
 } from '../types/game';
 import { SymbolGlyph } from './SymbolGlyph';
+import { TutorialCodexModal } from './TutorialCodexModal';
+import { TutorialOverlay, TutorialQuickToast } from './TutorialOverlay';
 
 const LAM_ANCHOR_X = 540;
 const LAM_ANCHOR_Y = 1455;
@@ -44,6 +49,8 @@ interface BattleArenaProps {
   level: LevelDefinition;
   saveState: SaveState;
   onConsumeReviveItem: () => void;
+  onCompleteTutorial: (tutorialId: TutorialId) => void;
+  onResetTutorials?: () => void;
   onVictory: (summary: VictorySummary) => void;
   onExitToMenu: () => void;
   onOpenShop: () => void;
@@ -127,6 +134,18 @@ interface DialogueLine {
   text: string;
 }
 
+interface TutorialQueueItem {
+  id: TutorialId;
+  spotlightEnemyIds?: number[];
+  practiceTargetId?: number;
+  overrideText?: string;
+}
+
+interface QuickToastState {
+  speaker?: TutorialSpeaker;
+  text: string;
+}
+
 interface HudSnapshot {
   gameState: GameplayState;
   spirit: number;
@@ -143,6 +162,9 @@ interface HudSnapshot {
   feverLocked: boolean;
   multiKillBanner: { label: string; kills: number; bonus: number } | null;
   dialogue: DialogueLine | null;
+  activeTutorial: TutorialQueueItem | null;
+  practiceError: string | null;
+  quickToast: QuickToastState | null;
   bossInfo: {
     phase: number;
     totalPhases: number;
@@ -168,6 +190,8 @@ export function BattleArena({
   level,
   saveState,
   onConsumeReviveItem,
+  onCompleteTutorial,
+  onResetTutorials,
   onVictory,
   onExitToMenu,
   onOpenShop,
@@ -175,6 +199,21 @@ export function BattleArena({
 }: BattleArenaProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [muted, setMuted] = useState(audioManager.isMuted());
+  const [showCodex, setShowCodex] = useState(false);
+
+  const saveStateRef = useRef(saveState);
+  saveStateRef.current = saveState;
+  const completedTutorialsRef = useRef<Set<string>>(new Set(saveState.completedTutorials));
+  useEffect(() => {
+    completedTutorialsRef.current = new Set(saveState.completedTutorials);
+  }, [saveState.completedTutorials]);
+
+  const onConsumeReviveItemRef = useRef(onConsumeReviveItem);
+  onConsumeReviveItemRef.current = onConsumeReviveItem;
+  const onCompleteTutorialRef = useRef(onCompleteTutorial);
+  onCompleteTutorialRef.current = onCompleteTutorial;
+  const onVictoryRef = useRef(onVictory);
+  onVictoryRef.current = onVictory;
 
   const equippedItem = ITEM_MAP.get(saveState.equippedSupportItem) ?? ITEM_MAP.get('IT01')!;
   const isDs01Restored = saveState.restoredLocations.includes('DS_01');
@@ -196,6 +235,9 @@ export function BattleArena({
     feverLocked: false,
     multiKillBanner: null,
     dialogue: null,
+    activeTutorial: null,
+    practiceError: null,
+    quickToast: null,
     bossInfo: level.bossConfig
       ? {
           phase: 1,
@@ -290,9 +332,82 @@ export function BattleArena({
     bossTransitionTimer: 0,
     bossHitFlash: 0,
 
+    // Tutorial queue & interactive practice runtime
+    tutorialQueue: [] as TutorialQueueItem[],
+    activeTutorial: null as TutorialQueueItem | null,
+    tutorialSeenThisRun: new Set<string>(),
+    practiceError: null as string | null,
+    practiceErrorTimer: 0,
+    tutorialAnimTime: 0,
+    quickToast: null as (QuickToastState & { timer: number }) | null,
+    pendingPhase2AfterTut18: false,
+
     // Guard to avoid double-triggering victory callback
     victoryDispatched: false,
   });
+
+  const markTutorialCompleted = (id: TutorialId) => {
+    completedTutorialsRef.current.add(id);
+    simRef.current.tutorialSeenThisRun.add(id);
+    onCompleteTutorialRef.current(id);
+  };
+
+  const hasSeenTutorial = (id: TutorialId): boolean => {
+    return (
+      completedTutorialsRef.current.has(id) ||
+      simRef.current.tutorialSeenThisRun.has(id)
+    );
+  };
+
+  const pumpTutorialQueue = () => {
+    const sim = simRef.current;
+    if (sim.activeTutorial || sim.tutorialQueue.length === 0) return;
+    const next = sim.tutorialQueue.shift()!;
+    sim.activeTutorial = next;
+    sim.practiceError = null;
+    sim.practiceErrorTimer = 0;
+    sim.activePointerId = null;
+    sim.currentStroke = [];
+    sim.completedStrokes = [];
+    sim.strokeWaitTimer = 0;
+    sim.pendingCompletedGesture = null;
+    sim.gameState = 'TUTORIAL';
+    audioManager.playTutorialCue();
+  };
+
+  const enqueueTutorial = (item: TutorialQueueItem) => {
+    const sim = simRef.current;
+    if (hasSeenTutorial(item.id)) return;
+    sim.tutorialSeenThisRun.add(item.id);
+    sim.tutorialQueue.push(item);
+    if (!sim.activeTutorial && sim.gameState === 'PLAYING') {
+      pumpTutorialQueue();
+    }
+  };
+
+  const handleConfirmTutorial = () => {
+    const sim = simRef.current;
+    const cur = sim.activeTutorial;
+    if (!cur) return;
+    markTutorialCompleted(cur.id);
+    sim.activeTutorial = null;
+    sim.practiceError = null;
+    sim.practiceErrorTimer = 0;
+
+    if (sim.tutorialQueue.length > 0) {
+      pumpTutorialQueue();
+      return;
+    }
+
+    if (cur.id === 'TUT18' && sim.pendingPhase2AfterTut18 && level.bossConfig) {
+      sim.pendingPhase2AfterTut18 = false;
+      sim.gameState = 'PHASE_TRANSITION';
+      sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
+      return;
+    }
+
+    sim.gameState = 'PLAYING';
+  };
 
   // Helper to toggle audio mute
   const handleToggleMute = () => {
@@ -306,6 +421,7 @@ export function BattleArena({
     if (sim.gameState === 'PLAYING') {
       sim.gameState = 'PAUSED';
     } else if (sim.gameState === 'PAUSED') {
+      setShowCodex(false);
       sim.gameState = 'PLAYING';
     }
   };
@@ -329,7 +445,7 @@ export function BattleArena({
       return;
     }
     const revItem = ITEM_MAP.get('IT04')!;
-    onConsumeReviveItem();
+    onConsumeReviveItemRef.current();
     sim.reviveCount += 1;
     sim.spirit = Math.round(sim.maxSpirit * (revItem.reviveSpiritRatio ?? 0.4));
     sim.fever = 0;
@@ -359,6 +475,13 @@ export function BattleArena({
     preloadLamSheets();
     let rafId = 0;
     let lastTs = performance.now();
+
+    // Trigger opening level tutorials (TUT01 for DS_01, TUT14 for BOSS_01)
+    if (level.levelId === 'DS_01' && !completedTutorialsRef.current.has('TUT01')) {
+      enqueueTutorial({ id: 'TUT01' });
+    } else if (level.levelType === 'BOSS' && !completedTutorialsRef.current.has('TUT14')) {
+      enqueueTutorial({ id: 'TUT14' });
+    }
 
     const spawnParticles = (x: number, y: number, color: string, count: number) => {
       const sim = simRef.current;
@@ -438,7 +561,7 @@ export function BattleArena({
 
     const computeVictorySummary = (): VictorySummary => {
       const sim = simRef.current;
-      const prevStars = saveState.levelStars[level.levelId] ?? 0;
+      const prevStars = saveStateRef.current.levelStars[level.levelId] ?? 0;
       let stars = 1;
       if (sim.spirit >= sim.maxSpirit * level.star2SpiritRatio) {
         stars = 2;
@@ -488,6 +611,176 @@ export function BattleArena({
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
       const sim = simRef.current;
+
+      // Tutorial timers, practice stroke handling & Lam animation while paused in TUTORIAL
+      if (sim.quickToast) {
+        sim.quickToast.timer -= dt;
+        if (sim.quickToast.timer <= 0) {
+          sim.quickToast = null;
+        }
+      }
+      if (sim.practiceErrorTimer > 0) {
+        sim.practiceErrorTimer = Math.max(0, sim.practiceErrorTimer - dt);
+        if (sim.practiceErrorTimer <= 0) {
+          sim.practiceError = null;
+        }
+      }
+
+      if (sim.gameState === 'TUTORIAL') {
+        sim.tutorialAnimTime += dt;
+        advanceLamAnim(sim.lamAnim, dt);
+
+        const activeTutEntry = sim.activeTutorial
+          ? TUTORIAL_MAP.get(sim.activeTutorial.id)
+          : undefined;
+        if (activeTutEntry?.requiresPractice && sim.activeTutorial) {
+          if (sim.recognitionCooldown > 0) {
+            sim.recognitionCooldown = Math.max(0, sim.recognitionCooldown - dt);
+          }
+          if (sim.activePointerId !== null) {
+            sim.drawElapsed += dt;
+            if (sim.drawElapsed >= CONSTANTS.recognition.maxDrawTimeSeconds) {
+              if (sim.currentStroke.length >= 2) {
+                sim.completedStrokes.push(sim.currentStroke);
+              }
+              sim.currentStroke = [];
+              sim.activePointerId = null;
+              if (sim.completedStrokes.length > 0) {
+                sim.pendingCompletedGesture = sim.completedStrokes;
+                sim.completedStrokes = [];
+                sim.strokeWaitTimer = 0;
+              }
+            }
+          } else if (sim.completedStrokes.length > 0 && sim.strokeWaitTimer > 0) {
+            sim.strokeWaitTimer -= dt;
+            if (sim.strokeWaitTimer <= 0) {
+              sim.pendingCompletedGesture = sim.completedStrokes;
+              sim.completedStrokes = [];
+            }
+          }
+
+          if (sim.pendingCompletedGesture && sim.recognitionCooldown <= 0) {
+            const gesture = sim.pendingCompletedGesture;
+            sim.pendingCompletedGesture = null;
+            sim.recognitionCooldown = CONSTANTS.recognition.processCooldownSeconds;
+
+            const targetEnemy = sim.enemies.find(
+              (e) => e.instanceId === sim.activeTutorial?.practiceTargetId && e.state === 'ACTIVE'
+            );
+            const result = recognizeGesture(gesture, level.allowedSymbols);
+
+            if (
+              !result.isValid ||
+              !result.symbolId ||
+              !targetEnemy ||
+              !targetEnemy.symbols.includes(result.symbolId)
+            ) {
+              sim.feedbackTrail.push({ strokes: gesture, color: '#ef4444', alpha: 0.9 });
+              if (sim.lamAnim.clip === 'raise' || sim.lamAnim.clip === 'charge') {
+                setLamClip(sim.lamAnim, 'recover');
+              }
+              audioManager.playWrongGesture();
+              sim.practiceError = 'Ký tự chưa chính xác. Hãy thử lại!';
+              sim.practiceErrorTimer = 2.0;
+            } else {
+              const symId = result.symbolId;
+              const symDef = getEffectiveSymbol(symId);
+              const symIdx = targetEnemy.symbols.indexOf(symId);
+              targetEnemy.symbols.splice(symIdx, 1);
+              targetEnemy.hitFlash = 0.25;
+              setLamClip(sim.lamAnim, 'cast');
+              sim.lamCastTimer = 0.45;
+              sim.practiceError = null;
+              sim.practiceErrorTimer = 0;
+
+              const castOrigin =
+                getLamTipWorldPos(
+                  { clip: 'cast', frame: 10, elapsedSec: 0 },
+                  LAM_ANCHOR_X,
+                  LAM_ANCHOR_Y,
+                  LAM_DRAW_SIZE
+                ) ?? { x: LAM_ANCHOR_X - 58, y: DEFENSE_Y - 10 };
+
+              sim.feedbackTrail.push({
+                strokes: gesture,
+                color: symDef?.color ?? '#38d9c0',
+                alpha: 1.0,
+              });
+              sim.beams.push({
+                fromX: castOrigin.x,
+                fromY: castOrigin.y,
+                toX: targetEnemy.x,
+                toY: targetEnemy.y,
+                color: symDef?.color ?? '#e2b25c',
+                life: 0.2,
+                maxLife: 0.2,
+              });
+              spawnParticles(targetEnemy.x, targetEnemy.y, symDef?.color ?? '#e2b25c', 8);
+              spawnRipple(targetEnemy.x, targetEnemy.y, symDef?.color ?? '#e2b25c', 84, 0.3, 3.2);
+
+              if (
+                sim.fever < CONSTANTS.fever.maxFever &&
+                sim.gameplayTime >= sim.nextFeverGainTime &&
+                sim.gameplayTime >= sim.feverLockedUntil
+              ) {
+                const prevFever = sim.fever;
+                sim.fever = Math.min(
+                  CONSTANTS.fever.maxFever,
+                  sim.fever + CONSTANTS.fever.feverPerValidCast
+                );
+                sim.nextFeverGainTime =
+                  sim.gameplayTime + CONSTANTS.fever.feverGainCooldown;
+                if (prevFever < 100 && sim.fever >= 100) {
+                  audioManager.playFeverReady();
+                  if (!hasSeenTutorial('TUT06')) {
+                    enqueueTutorial({
+                      id: 'TUT06',
+                      overrideText: buildItemTutorialCopy(equippedItem),
+                    });
+                  } else {
+                    sim.quickToast = {
+                      text: 'Tụ Khí đã đầy – Pháp khí sẵn sàng!',
+                      timer: 2.6,
+                    };
+                  }
+                }
+              }
+
+              if (targetEnemy.symbols.length === 0) {
+                const edef = ENEMY_MAP.get(targetEnemy.enemyId);
+                targetEnemy.state = 'KILLED';
+                targetEnemy.stateTimer = edef?.deathDuration ?? 0.5;
+                if (edef) {
+                  sim.score += edef.scoreReward;
+                  sim.enemyCoinsRaw += edef.coinReward;
+                }
+                sim.enemiesKilled += 1;
+                audioManager.playCorrectCast(1);
+                spawnRipple(targetEnemy.x, targetEnemy.y, symDef?.color ?? '#e2b25c', 110, 0.35, 3.6);
+
+                const finishedId = sim.activeTutorial.id;
+                markTutorialCompleted(finishedId);
+                sim.activeTutorial = null;
+
+                if (sim.enemiesKilled >= 1 && !hasSeenTutorial('TUT03')) {
+                  enqueueTutorial({ id: 'TUT03' });
+                }
+                if (sim.fever > 0 && !hasSeenTutorial('TUT05')) {
+                  enqueueTutorial({ id: 'TUT05' });
+                }
+
+                if (sim.tutorialQueue.length > 0) {
+                  pumpTutorialQueue();
+                } else {
+                  sim.gameState = 'PLAYING';
+                }
+              } else {
+                audioManager.playCorrectCast(0);
+              }
+            }
+          }
+        }
+      }
 
       // Handle Phase Transition clock separately while main combat pauses
       if (sim.gameState === 'PHASE_TRANSITION' && level.bossConfig) {
@@ -624,6 +917,9 @@ export function BattleArena({
                   life: 1.6,
                   maxLife: 1.6,
                 });
+                if (!hasSeenTutorial('TUT16')) {
+                  enqueueTutorial({ id: 'TUT16' });
+                }
               }
             } else {
               // Periodic summon when unlocked (skip if at maxActiveEnemies)
@@ -667,6 +963,15 @@ export function BattleArena({
             sim.lamCastTimer = 0.45;
             audioManager.playItemActivate();
             spawnRipple(REF_W / 2, DEFENSE_Y + 210, '#f3cf7a', 250, 0.44, 4.5);
+
+            if (!hasSeenTutorial('TUT07')) {
+              markTutorialCompleted('TUT07');
+              sim.quickToast = {
+                speaker: 'Lạc Ông',
+                text: 'Pháp khí cần thời gian hồi phục trước khi có thể sử dụng lại. Hãy tiếp tục tích lũy Tụ Khí.',
+                timer: 3.2,
+              };
+            }
 
             if (equippedItem.effectType === 'DAMAGE_IMMUNITY') {
               sim.immunityUntil = sim.gameplayTime + equippedItem.duration;
@@ -868,10 +1173,10 @@ export function BattleArena({
                       id: sim.nextBannerId++,
                       x: REF_W / 2,
                       y: 420,
-                      text: 'NGẮT ĐÒN THÀNH CÔNG!',
+                      text: 'PHÁ ĐÒN THÀNH CÔNG!',
                       color: '#38d9c0',
-                      life: 1.4,
-                      maxLife: 1.4,
+                      life: 1.5,
+                      maxLife: 1.5,
                     });
                   }
                 }
@@ -886,8 +1191,6 @@ export function BattleArena({
                   sim.bossInterruptCount = 0;
 
                   if (sim.bossPhaseIndex + 1 < level.bossConfig.phaseCount) {
-                    sim.gameState = 'PHASE_TRANSITION';
-                    sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
                     sim.banners.push({
                       id: sim.nextBannerId++,
                       x: REF_W / 2,
@@ -898,6 +1201,13 @@ export function BattleArena({
                       life: 2.5,
                       maxLife: 2.5,
                     });
+                    if (!hasSeenTutorial('TUT18')) {
+                      sim.pendingPhase2AfterTut18 = true;
+                      enqueueTutorial({ id: 'TUT18' });
+                    } else {
+                      sim.gameState = 'PHASE_TRANSITION';
+                      sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
+                    }
                   }
                 }
               }
@@ -918,9 +1228,26 @@ export function BattleArena({
                 );
                 sim.nextFeverGainTime =
                   sim.gameplayTime + CONSTANTS.fever.feverGainCooldown;
+                if (prevFever === 0 && sim.fever > 0 && !hasSeenTutorial('TUT05')) {
+                  enqueueTutorial({ id: 'TUT05' });
+                }
                 if (prevFever < 100 && sim.fever >= 100) {
                   audioManager.playFeverReady();
+                  if (!hasSeenTutorial('TUT06')) {
+                    enqueueTutorial({
+                      id: 'TUT06',
+                      overrideText: buildItemTutorialCopy(equippedItem),
+                    });
+                  } else {
+                    sim.quickToast = {
+                      text: 'Tụ Khí đã đầy – Pháp khí sẵn sàng!',
+                      timer: 2.6,
+                    };
+                  }
                 }
+              }
+              if (sim.enemiesKilled >= 1 && !hasSeenTutorial('TUT03')) {
+                enqueueTutorial({ id: 'TUT03' });
               }
               audioManager.playCorrectCast(killedList.length);
             } else {
@@ -1008,6 +1335,9 @@ export function BattleArena({
                 sim.bossAttackTimer = 0;
                 sim.bossInterruptCount = 0;
                 audioManager.playBossTelegraph();
+                if (!hasSeenTutorial('TUT17')) {
+                  enqueueTutorial({ id: 'TUT17' });
+                }
               }
             } else if (sim.bossAttackPhase === 'TELEGRAPH') {
               if (sim.bossAttackTimer >= phase.telegraphDuration) {
@@ -1069,12 +1399,92 @@ export function BattleArena({
           if (
             level.allowRevive &&
             sim.reviveCount < 1 &&
-            (saveState.consumableInventory.IT04 ?? 0) > 0
+            (saveStateRef.current.consumableInventory.IT04 ?? 0) > 0
           ) {
             sim.gameState = 'REVIVE_PROMPT';
+            if (!hasSeenTutorial('TUT12')) {
+              markTutorialCompleted('TUT12');
+            }
           } else {
             sim.gameState = 'DEFEAT';
             audioManager.playDefeat();
+          }
+        }
+
+        // ============================================================
+        // Contextual Enemy Appearance Tutorials (when newly active)
+        // ============================================================
+        if (sim.gameState === 'PLAYING' && sim.spirit > 0) {
+          const activeEnemies = sim.enemies.filter((e) => e.state === 'ACTIVE');
+
+          // TUT15: Boss Phase 1 opening minions
+          if (
+            level.levelType === 'BOSS' &&
+            sim.bossPhaseIndex === 0 &&
+            !sim.bossSequenceUnlocked &&
+            activeEnemies.length > 0 &&
+            !hasSeenTutorial('TUT15')
+          ) {
+            enqueueTutorial({
+              id: 'TUT15',
+              spotlightEnemyIds: activeEnemies.map((e) => e.instanceId),
+            });
+          }
+
+          // TUT02: First Ma Da practice
+          if (!hasSeenTutorial('TUT02')) {
+            const firstMaDa = activeEnemies.find((e) => e.enemyId === 'EN01' && e.y >= SPAWN_Y + 26);
+            if (firstMaDa) {
+              enqueueTutorial({
+                id: 'TUT02',
+                spotlightEnemyIds: [firstMaDa.instanceId],
+                practiceTargetId: firstMaDa.instanceId,
+              });
+            }
+          }
+
+          // TUT04: Two or more active enemies sharing the same symbol
+          if (hasSeenTutorial('TUT02') && !hasSeenTutorial('TUT04')) {
+            const bySym = new Map<string, number[]>();
+            for (const e of activeEnemies) {
+              for (const s of e.symbols) {
+                const arr = bySym.get(s) ?? [];
+                if (!arr.includes(e.instanceId)) arr.push(e.instanceId);
+                bySym.set(s, arr);
+              }
+            }
+            for (const [, ids] of bySym) {
+              if (ids.length >= 2) {
+                enqueueTutorial({
+                  id: 'TUT04',
+                  spotlightEnemyIds: ids,
+                });
+                break;
+              }
+            }
+          }
+
+          // TUT08: First Ma Trơi fast enemy
+          if (!hasSeenTutorial('TUT08')) {
+            const firstMaTroi = activeEnemies.find((e) => e.enemyId === 'EN02');
+            if (firstMaTroi) {
+              enqueueTutorial({
+                id: 'TUT08',
+                spotlightEnemyIds: [firstMaTroi.instanceId],
+              });
+            }
+          }
+
+          // TUT09: First Mộc Tinh multi-symbol practice
+          if (!hasSeenTutorial('TUT09')) {
+            const firstMocTinh = activeEnemies.find((e) => e.enemyId === 'EN03');
+            if (firstMocTinh) {
+              enqueueTutorial({
+                id: 'TUT09',
+                spotlightEnemyIds: [firstMocTinh.instanceId],
+                practiceTargetId: firstMocTinh.instanceId,
+              });
+            }
           }
         }
 
@@ -1110,7 +1520,7 @@ export function BattleArena({
             sim.victoryDispatched = true;
             audioManager.playVictory();
             const summary = computeVictorySummary();
-            onVictory(summary);
+            onVictoryRef.current(summary);
           }
         }
       }
@@ -1161,59 +1571,31 @@ export function BattleArena({
       // ============================================================
       renderArena(canvasRef.current, sim, level);
 
-      // Compute unobstructed character dialogue (shown at bottom margin below drum)
+      // Compute non-cluttering ambient dialogue during normal PLAYING
       let dialogue: DialogueLine | null = null;
-      if (level.levelId === 'DS_01') {
-        if (sim.gameplayTime < 5) {
-          dialogue = {
-            speaker: 'Lạc Ông',
-            accent: 'gold',
-            text: 'Vẽ hình ∧ trên màn hình để đánh tan Ma Da!',
-          };
-        } else if (sim.gameplayTime < 10.5) {
-          dialogue = {
-            speaker: 'Lạc Ông',
-            accent: 'gold',
-            text: 'Vẽ vòng tròn ○ để tiêu diệt Ma Da mang Nhật Ấn.',
-          };
-        } else if (sim.gameplayTime < 19) {
-          dialogue = {
-            speaker: 'Lạc Ông',
-            accent: 'gold',
-            text: 'Chờ hai Ma Da cùng mang ∧ vào trận rồi vẽ một lần để diệt đồng loạt!',
-          };
-        } else if (sim.gameplayTime >= 20 && sim.gameplayTime < 23.8) {
-          dialogue = {
-            speaker: 'Lam',
-            accent: 'jade',
-            text: 'Ta sẽ giữ vững nhịp trống, không để tà khí chạm vào linh mạch!',
-          };
-        }
-      } else if (level.levelType === 'BOSS') {
-        if (sim.gameState === 'PHASE_TRANSITION') {
-          dialogue = {
-            speaker: 'Xương Cuồng',
-            accent: 'crimson',
-            text: 'Khá lắm... Nhưng cơn thịnh nộ của cổ thụ mới chỉ bắt đầu!',
-          };
-        } else if (sim.bossAttackPhase === 'TELEGRAPH') {
-          dialogue = {
-            speaker: 'Lam',
-            accent: 'jade',
-            text: 'Hắn sắp giáng đòn! Vẽ nhanh ấn tiếp theo để ngắt chiêu!',
-          };
-        } else if (sim.bossUnlockDialogueTimer > 0) {
-          dialogue = {
-            speaker: 'Lam',
-            accent: 'jade',
-            text: 'Phong ấn đã mở! Vẽ nhanh từng ấn chú vừa hiện lên!',
-          };
-        } else if (sim.gameplayTime < 4.8) {
-          dialogue = {
-            speaker: 'Xương Cuồng',
-            accent: 'crimson',
-            text: 'Phàm nhân to gan! Hãy vượt qua bầy yêu mộc của ta trước đã!',
-          };
+      if (sim.gameState === 'PLAYING' && !sim.quickToast) {
+        if (level.levelId === 'DS_01') {
+          if (sim.gameplayTime >= 20 && sim.gameplayTime < 23.8) {
+            dialogue = {
+              speaker: 'Lam',
+              accent: 'jade',
+              text: 'Ta sẽ giữ vững nhịp trống, không để tà khí chạm vào linh mạch!',
+            };
+          }
+        } else if (level.levelType === 'BOSS') {
+          if (sim.bossAttackPhase === 'TELEGRAPH') {
+            dialogue = {
+              speaker: 'Lạc Vũ',
+              accent: 'crimson',
+              text: 'Đòn đánh đang tới! Giải nhanh ấn chú hoặc bật Hộ Mệnh Phù!',
+            };
+          } else if (sim.bossUnlockDialogueTimer > 0) {
+            dialogue = {
+              speaker: 'Lam',
+              accent: 'jade',
+              text: 'Phong ấn đã mở! Vẽ nhanh từng ấn chú vừa hiện lên!',
+            };
+          }
         }
       }
 
@@ -1221,7 +1603,7 @@ export function BattleArena({
       let waveLabel = 'Chuẩn bị';
       let progressText = '';
       if (level.levelType === 'NORMAL' && level.spawnEvents) {
-        if (sim.gameplayTime < 20) waveLabel = 'Hướng dẫn';
+        if (sim.gameplayTime < 20) waveLabel = 'Khởi đầu';
         else if (sim.gameplayTime < 50) waveLabel = 'Đợt 1 / 3';
         else if (sim.gameplayTime < 85) waveLabel = 'Đợt 2 / 3';
         else waveLabel = 'Đợt 3 / 3';
@@ -1249,6 +1631,9 @@ export function BattleArena({
         feverLocked: sim.gameplayTime < sim.feverLockedUntil,
         multiKillBanner: sim.multiKillBanner,
         dialogue,
+        activeTutorial: sim.activeTutorial,
+        practiceError: sim.practiceError,
+        quickToast: sim.quickToast ? { speaker: sim.quickToast.speaker, text: sim.quickToast.text } : null,
         bossInfo:
           level.bossConfig && activePhase
             ? {
@@ -1274,7 +1659,7 @@ export function BattleArena({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [equippedItem, isDs01Restored, isReplay, level, onConsumeReviveItem, onVictory, saveState]);
+  }, [equippedItem, isDs01Restored, isReplay, level]);
 
   // Pointer drawing handlers mapped into 1080x1920 logical space
   const toLogicalPoint = (clientX: number, clientY: number): Point2D => {
@@ -1287,9 +1672,18 @@ export function BattleArena({
     };
   };
 
+  const canDrawInCurrentState = (): boolean => {
+    const sim = simRef.current;
+    if (sim.gameState === 'PLAYING') return true;
+    if (sim.gameState === 'TUTORIAL' && sim.activeTutorial) {
+      return Boolean(TUTORIAL_MAP.get(sim.activeTutorial.id)?.requiresPractice);
+    }
+    return false;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const sim = simRef.current;
-    if (sim.gameState !== 'PLAYING') return;
+    if (!canDrawInCurrentState()) return;
     if (sim.activePointerId !== null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = toLogicalPoint(e.clientX, e.clientY);
@@ -1305,7 +1699,7 @@ export function BattleArena({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const sim = simRef.current;
-    if (sim.gameState !== 'PLAYING') return;
+    if (!canDrawInCurrentState()) return;
     if (sim.activePointerId !== e.pointerId) return;
     const pt = toLogicalPoint(e.clientX, e.clientY);
     const last = sim.currentStroke[sim.currentStroke.length - 1];
@@ -1680,18 +2074,39 @@ export function BattleArena({
                 </span>
                 <span className="text-[10px] font-mono font-bold tabular-nums">
                   {hud.itemCooldownRemaining > 0
-                    ? `Hồi ${Math.ceil(hud.itemCooldownRemaining)}s`
+                    ? `Đang hồi · ${Math.ceil(hud.itemCooldownRemaining)}s`
                     : hud.itemUsesRemaining <= 0
                     ? 'Hết lượt'
                     : hud.fever < equippedItem.feverCost
-                    ? `Tụ Khí ${hud.fever}/100`
-                    : `Kích hoạt (${hud.itemUsesRemaining})`}
+                    ? `Chưa đủ Tụ Khí (${hud.fever}%)`
+                    : `Sẵn sàng (${hud.itemUsesRemaining})`}
                 </span>
               </div>
             </button>
           );
         })()}
       </div>
+
+      {/* Non-blocking Quick Toast (TUT07 cooldown hint / Post-TUT06 ready notice) */}
+      {hud.quickToast && hud.gameState === 'PLAYING' && (
+        <TutorialQuickToast speaker={hud.quickToast.speaker} text={hud.quickToast.text} />
+      )}
+
+      {/* Interactive & Contextual Tutorial Overlay (TUT01-TUT09, TUT14-TUT18) */}
+      {hud.gameState === 'TUTORIAL' &&
+        hud.activeTutorial &&
+        (() => {
+          const entry = TUTORIAL_MAP.get(hud.activeTutorial.id);
+          if (!entry) return null;
+          return (
+            <TutorialOverlay
+              tutorial={entry}
+              overrideText={hud.activeTutorial.overrideText}
+              practiceError={hud.practiceError}
+              onConfirm={handleConfirmTutorial}
+            />
+          );
+        })()}
 
       {/* PHASE TRANSITION OVERLAY */}
       {hud.gameState === 'PHASE_TRANSITION' && hud.bossInfo && (
@@ -1724,6 +2139,14 @@ export function BattleArena({
               </button>
               <button
                 type="button"
+                onClick={() => setShowCodex(true)}
+                className="game-btn-jade w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <BookOpen className="h-4 w-4" />
+                Hướng Dẫn Chơi
+              </button>
+              <button
+                type="button"
                 onClick={onRestartLevel}
                 className="game-btn-wood w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-bold text-[#f4ede2] flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -1742,16 +2165,26 @@ export function BattleArena({
         </div>
       )}
 
-      {/* UI08 REVIVAL POPUP */}
+      {showCodex && (
+        <TutorialCodexModal
+          completedTutorials={saveState.completedTutorials}
+          onClose={() => setShowCodex(false)}
+          onResetTutorials={onResetTutorials}
+        />
+      )}
+
+      {/* UI08 REVIVAL POPUP (TUT12) */}
       {hud.gameState === 'REVIVE_PROMPT' && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/88 backdrop-blur-xs p-6">
           <div className="game-panel w-full max-w-xs rounded-2xl border-[#38d9c0]/45 p-6 text-center">
             <h2 className="font-display text-3xl font-bold text-[#faf0dc]">
-              Trống Đồng Cạn Linh Lực
+              Hồi Mạch Ngọc
             </h2>
-            <p className="mt-2 text-sm text-[#cbbda6]">
-              Bạn đang có <span className="font-semibold text-[#38d9c0]">{saveState.consumableInventory.IT04} Hồi Mạch Ngọc</span>.
-              Dùng ngay để hồi 40% Linh Lực, dọn quái hiện tại và nhận 3 giây bảo hộ?
+            <p className="mt-2 text-sm leading-relaxed text-[#f4ede2]">
+              Linh Lực đã cạn kiệt! Sử dụng Hồi Mạch Ngọc để khôi phục 40% Linh Lực và tiếp tục chiến đấu?
+            </p>
+            <p className="mt-1.5 text-xs text-[#38d9c0] font-semibold">
+              Đang có {saveState.consumableInventory.IT04} ngọc · Mỗi màn thường tối đa 1 lần
             </p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button
@@ -1759,7 +2192,7 @@ export function BattleArena({
                 onClick={() => handleReviveDecision(true)}
                 className="game-btn-jade w-full min-h-[48px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
               >
-                Dùng Hồi Mạch Ngọc (1 lượt)
+                Sử Dụng Hồi Mạch Ngọc
               </button>
               <button
                 type="button"
@@ -1826,6 +2259,7 @@ export function BattleArena({
 function renderArena(
   canvas: HTMLCanvasElement | null,
   sim: {
+    gameState: GameplayState;
     gameplayTime: number;
     spirit: number;
     maxSpirit: number;
@@ -1848,6 +2282,8 @@ function renderArena(
     bossSequenceUnlocked: boolean;
     bossAttackPhase: BossAttackPhase;
     bossHitFlash: number;
+    activeTutorial: TutorialQueueItem | null;
+    tutorialAnimTime: number;
   },
   level: LevelDefinition
 ) {
@@ -2331,6 +2767,154 @@ function renderArena(
       ctx.fillText(b.subtext, b.x, b.y + 28);
     }
     ctx.restore();
+  }
+
+  // Spotlight dark scrim + animated ghost stroke trace for enemy-targeting tutorials
+  if (
+    sim.gameState === 'TUTORIAL' &&
+    sim.activeTutorial &&
+    sim.activeTutorial.spotlightEnemyIds &&
+    sim.activeTutorial.spotlightEnemyIds.length > 0
+  ) {
+    const spotEnemies = sim.enemies.filter((e) =>
+      sim.activeTutorial!.spotlightEnemyIds!.includes(e.instanceId)
+    );
+    if (spotEnemies.length > 0) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 6, 4, 0.66)';
+      ctx.beginPath();
+      ctx.rect(0, 0, REF_W, REF_H);
+      for (const se of spotEnemies) {
+        const spotY = se.y - 42;
+        const spotR = se.enemyId === 'EN03' ? 148 : 122;
+        ctx.moveTo(se.x + spotR, spotY);
+        ctx.arc(se.x, spotY, spotR, 0, Math.PI * 2, true);
+      }
+      ctx.fill('evenodd');
+
+      // Glowing spotlight rings around each highlighted enemy
+      const pulse = 0.72 + Math.sin(sim.tutorialAnimTime * 5) * 0.25;
+      for (const se of spotEnemies) {
+        const spotY = se.y - 42;
+        const spotR = se.enemyId === 'EN03' ? 150 : 124;
+        ctx.strokeStyle =
+          sim.activeTutorial.id === 'TUT08'
+            ? `rgba(249, 115, 22, ${pulse})`
+            : `rgba(243, 207, 122, ${pulse})`;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(se.x, spotY, spotR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Animated ghost stroke guide ("nét vẽ mẫu") for interactive practice steps (TUT02, TUT09)
+      const activeEntry = TUTORIAL_MAP.get(sim.activeTutorial.id);
+      if (activeEntry?.requiresPractice) {
+        const practiceEnemy =
+          spotEnemies.find((e) => e.instanceId === sim.activeTutorial?.practiceTargetId) ??
+          spotEnemies[0];
+        const nextSymId = practiceEnemy?.symbols[0];
+        const symDef = nextSymId ? getEffectiveSymbol(nextSymId) : undefined;
+        const tpl = symDef?.gestureTemplates[0];
+        if (symDef && tpl && tpl.length > 0) {
+          const guideCx = REF_W / 2;
+          const guideCy = Math.max(760, Math.min(980, practiceEnemy.y + 230));
+          const guideSize = 230;
+          const ox = guideCx - guideSize / 2;
+          const oy = guideCy - guideSize / 2;
+
+          // Subtle translucent guide pad circle
+          ctx.fillStyle = 'rgba(18, 14, 10, 0.56)';
+          ctx.strokeStyle = 'rgba(212, 162, 76, 0.5)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(guideCx, guideCy, 152, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Faint dashed base template
+          ctx.strokeStyle = 'rgba(243, 207, 122, 0.32)';
+          ctx.lineWidth = 10;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.setLineDash([12, 12]);
+          for (const st of tpl) {
+            if (st.length < 2) continue;
+            ctx.beginPath();
+            ctx.moveTo(ox + st[0].x * guideSize, oy + st[0].y * guideSize);
+            for (let i = 1; i < st.length; i++) {
+              ctx.lineTo(ox + st[i].x * guideSize, oy + st[i].y * guideSize);
+            }
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+
+          // Progressive animated highlight stroke(s) + glowing hand tip
+          const cycle = (sim.tutorialAnimTime % 2.0) / 1.6;
+          const progress = Math.min(1, Math.max(0, cycle));
+          const strokeCount = tpl.length;
+          const strokeProgressTotal = progress * strokeCount;
+          const activeStrokeIdx = Math.min(strokeCount - 1, Math.floor(strokeProgressTotal));
+          const localProgress = strokeProgressTotal - activeStrokeIdx;
+
+          // Draw already completed strokes in sequence
+          ctx.strokeStyle = symDef.color;
+          ctx.shadowColor = symDef.color;
+          ctx.shadowBlur = 16;
+          ctx.lineWidth = 12;
+          for (let si = 0; si < activeStrokeIdx; si++) {
+            const doneStroke = tpl[si];
+            if (!doneStroke || doneStroke.length < 2) continue;
+            ctx.beginPath();
+            ctx.moveTo(ox + doneStroke[0].x * guideSize, oy + doneStroke[0].y * guideSize);
+            for (let i = 1; i < doneStroke.length; i++) {
+              ctx.lineTo(ox + doneStroke[i].x * guideSize, oy + doneStroke[i].y * guideSize);
+            }
+            ctx.stroke();
+          }
+
+          const stroke = tpl[activeStrokeIdx];
+          if (stroke && stroke.length >= 2) {
+            const totalSegs = stroke.length - 1;
+            const exactPos = Math.min(1, Math.max(0, localProgress)) * totalSegs;
+            const fullSegs = Math.floor(exactPos);
+            const frac = exactPos - fullSegs;
+
+            ctx.beginPath();
+            ctx.moveTo(ox + stroke[0].x * guideSize, oy + stroke[0].y * guideSize);
+            for (let i = 1; i <= fullSegs && i < stroke.length; i++) {
+              ctx.lineTo(ox + stroke[i].x * guideSize, oy + stroke[i].y * guideSize);
+            }
+            let tipX = ox + stroke[Math.min(fullSegs, stroke.length - 1)].x * guideSize;
+            let tipY = oy + stroke[Math.min(fullSegs, stroke.length - 1)].y * guideSize;
+            if (fullSegs < totalSegs) {
+              const p0 = stroke[fullSegs];
+              const p1 = stroke[fullSegs + 1];
+              tipX = ox + (p0.x + (p1.x - p0.x) * frac) * guideSize;
+              tipY = oy + (p0.y + (p1.y - p0.y) * frac) * guideSize;
+              ctx.lineTo(tipX, tipY);
+            }
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+
+            // Animated pointer dot
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(tipX, tipY, 16, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#191106';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = '#f3cf7a';
+          ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`Vẽ theo mẫu: ${symDef.displayName}`, guideCx, guideCy + 190);
+        }
+      }
+      ctx.restore();
+    }
   }
 
   // Fading feedback gesture trails

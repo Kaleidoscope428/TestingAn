@@ -134,6 +134,11 @@ class AudioEngine {
     this.playTone(480, 0.08, 'sine', 0.06, 0, 620);
   }
 
+  public playTutorialCue() {
+    this.playTone(523.25, 0.16, 'sine', 0.065, 0);
+    this.playTone(659.25, 0.24, 'sine', 0.07, 0.08);
+  }
+
   public playVictory() {
     if (this.tryPlayCustomAudio('sfx_victory')) return;
     const notes = [293.66, 392.0, 440.0, 587.33];

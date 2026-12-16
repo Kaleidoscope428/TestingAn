@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Coins,
   Compass,
   Flame,
@@ -20,7 +22,10 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { PuzzleScreen } from './components/PuzzleScreen';
 import { ShopScreen } from './components/ShopScreen';
 import { SymbolGlyph } from './components/SymbolGlyph';
+import { TutorialCodexModal } from './components/TutorialCodexModal';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { VictoryModal } from './components/VictoryModal';
+import { TUTORIAL_MAP } from './data/tutorials';
 import {
   getEffectiveDemoSymbols,
   getEffectiveSymbol,
@@ -46,6 +51,7 @@ import type {
   Point2D,
   SaveState,
   ScreenId,
+  TutorialId,
   VictorySummary,
 } from './types/game';
 
@@ -65,6 +71,7 @@ export default function App() {
   const [victorySummary, setVictorySummary] = useState<VictorySummary | null>(
     null
   );
+  const [showTutorialCodex, setShowTutorialCodex] = useState(false);
   const [, setAssetTick] = useState(0);
 
   // Initialize IndexedDB asset store & subscribe to updates
@@ -184,6 +191,9 @@ export default function App() {
 
   const launchBattle = () => {
     setVictorySummary(null);
+    if (selectedLevel.levelType === 'BOSS') {
+      handleCompleteTutorial('TUT13');
+    }
     setBattleKey((k) => k + 1);
     setScreen('UI06_GAMEPLAY');
   };
@@ -193,6 +203,23 @@ export default function App() {
     setSaveState(fresh);
     setVictorySummary(null);
     setScreen('UI02_MAIN_MENU');
+  };
+
+  const handleCompleteTutorial = (tutorialId: TutorialId) => {
+    setSaveState((prev) => {
+      if (prev.completedTutorials.includes(tutorialId)) return prev;
+      return {
+        ...prev,
+        completedTutorials: [...prev.completedTutorials, tutorialId],
+      };
+    });
+  };
+
+  const handleResetTutorials = () => {
+    setSaveState((prev) => ({
+      ...prev,
+      completedTutorials: [],
+    }));
   };
 
   const mapFocusedLevel = LEVEL_MAP.get(mapFocusId) ?? LEVELS[0];
@@ -424,23 +451,16 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Mobile 4-Symbol Quick Stone Strip */}
-                <div className="grid grid-cols-4 gap-2 lg:hidden">
-                  {effectiveDemoSymbols.map((sym) => (
-                    <div
-                      key={sym.symbolId}
-                      className="flex flex-col items-center rounded-xl border border-[#d4a24c]/25 bg-[#17120e]/90 py-1.5"
-                    >
-                      <SymbolGlyph symbolId={sym.symbolId} size={20} strokeWidth={10} />
-                      <span className="mt-0.5 text-[10px] font-medium text-[#cbbda6] truncate max-w-full px-1">
-                        {sym.displayName}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <PWAInstallButton />
+                  <button
+                    type="button"
+                    onClick={() => setShowTutorialCodex(true)}
+                    className="flex min-h-[44px] items-center gap-1.5 px-2.5 text-xs font-semibold text-[#38d9c0] hover:text-[#8cf5e3] transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Hướng dẫn
+                  </button>
                   <button
                     type="button"
                     onClick={handleResetSave}
@@ -787,6 +807,16 @@ export default function App() {
                     </div>
                   </div>
 
+                  <div className="rounded-xl border border-[#ef4444]/55 bg-[#2a0f0e]/85 p-3 text-xs leading-relaxed text-[#fecaca]">
+                    <div className="flex items-center gap-1.5 font-extrabold text-[#fca5a5] mb-1">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#f87171]" />
+                      <span>Lưu ý trước khi chiến đấu</span>
+                    </div>
+                    <p>
+                      Hồi Mạch Ngọc không có hiệu lực khi đối đầu với Đại yêu. Nếu Linh Lực cạn kiệt, trận chiến sẽ kết thúc. Hãy khôi phục các điểm Long Mạch để nhận thêm lợi thế trước trận chiến.
+                    </p>
+                  </div>
+
                   <div
                     className={`rounded-xl border p-3 text-xs ${
                       isDs01Restored
@@ -920,22 +950,37 @@ export default function App() {
                     })}
                 </div>
 
-                {/* Revival Item Slot */}
-                <div className="rounded-2xl border border-[#38d9c0]/35 bg-[#10211e] p-3.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#38d9c0]">
-                      Ô Hồi Sinh: Hồi Mạch Ngọc
-                    </span>
-                    <span className="font-mono font-bold tabular-nums text-[#faf0dc]">
-                      {selectedLevel.allowRevive
-                        ? `Đang có ${saveState.consumableInventory.IT04 ?? 0}`
-                        : 'Khóa ở màn Boss'}
-                    </span>
+                {/* Revival Item Slot / TUT13 Boss No-Revive Notice */}
+                {selectedLevel.allowRevive ? (
+                  <div className="rounded-2xl border border-[#38d9c0]/35 bg-[#10211e] p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#38d9c0]">
+                        Ô Hồi Sinh: Hồi Mạch Ngọc
+                      </span>
+                      <span className="font-mono font-bold tabular-nums text-[#faf0dc]">
+                        Đang có {saveState.consumableInventory.IT04 ?? 0}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#b5d6d0]">
+                      Tự động gợi ý hồi 40% Linh Lực khi Trống Đồng chạm mức 0 ở màn thường.
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-[#b5d6d0]">
-                    Tự động gợi ý hồi 40% Linh Lực khi Trống Đồng chạm mức 0 ở màn thường.
-                  </p>
-                </div>
+                ) : (
+                  <div className="rounded-2xl border border-[#ef4444]/55 bg-[#2a0f0e]/85 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="flex items-center gap-1.5 font-extrabold text-[#fca5a5]">
+                        <AlertTriangle className="h-3.5 w-3.5 text-[#f87171]" />
+                        Cảnh báo màn Boss
+                      </span>
+                      <span className="font-mono font-bold text-[#f87171]">
+                        Không thể hồi sinh
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[#fecaca]">
+                      Hồi Mạch Ngọc không có hiệu lực khi đối đầu với Đại yêu. Nếu Linh Lực cạn kiệt, trận chiến sẽ kết thúc.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <button
@@ -970,6 +1015,8 @@ export default function App() {
                 level={selectedLevel}
                 saveState={saveState}
                 onConsumeReviveItem={handleConsumeReviveItem}
+                onCompleteTutorial={handleCompleteTutorial}
+                onResetTutorials={handleResetTutorials}
                 onVictory={handleBattleVictory}
                 onExitToMenu={() => setScreen('UI04_LEVEL_SELECT')}
                 onOpenShop={() => {
@@ -1017,23 +1064,40 @@ export default function App() {
                   Bỏ qua, về chọn ải
                 </button>
               </div>
+
+              {!saveState.completedTutorials.includes('TUT10') && TUTORIAL_MAP.get('TUT10') && (
+                <TutorialOverlay
+                  tutorial={TUTORIAL_MAP.get('TUT10')!}
+                  onConfirm={() => handleCompleteTutorial('TUT10')}
+                />
+              )}
             </div>
           )}
 
           {/* UI12 NỐI MẠCH PUZZLE */}
           {screen === 'UI12_PUZZLE' && (
-            <PuzzleScreen
-              puzzle={PUZZLE_MAP.get('PUZ_DS_01')!}
-              alreadyRestored={isDs01Restored}
-              onComplete={handlePuzzleComplete}
-              onSkip={() => setScreen('UI04_LEVEL_SELECT')}
-            />
+            <div className="relative h-full w-full">
+              <PuzzleScreen
+                puzzle={PUZZLE_MAP.get('PUZ_DS_01')!}
+                alreadyRestored={isDs01Restored}
+                onComplete={handlePuzzleComplete}
+                onSkip={() => setScreen('UI04_LEVEL_SELECT')}
+              />
+              {!saveState.completedTutorials.includes('TUT10') && TUTORIAL_MAP.get('TUT10') && (
+                <TutorialOverlay
+                  tutorial={TUTORIAL_MAP.get('TUT10')!}
+                  onConfirm={() => handleCompleteTutorial('TUT10')}
+                />
+              )}
+            </div>
           )}
 
           {/* UI13 SHOP */}
           {screen === 'UI13_SHOP' && (
             <ShopScreen
               saveState={saveState}
+              showFirstVisitTutorial={!saveState.completedTutorials.includes('TUT11')}
+              onDismissTutorial={() => handleCompleteTutorial('TUT11')}
               onBuyItem={handleBuyItem}
               onEquipItem={handleEquipItem}
               onBack={() => setScreen(shopReturnScreen)}
@@ -1043,6 +1107,15 @@ export default function App() {
           {/* UI16 ASSET STUDIO */}
           {screen === 'UI16_ASSET_STUDIO' && (
             <AssetStudioScreen onBack={() => setScreen('UI02_MAIN_MENU')} />
+          )}
+
+          {/* Global Tutorial Codex Modal */}
+          {showTutorialCodex && (
+            <TutorialCodexModal
+              completedTutorials={saveState.completedTutorials}
+              onClose={() => setShowTutorialCodex(false)}
+              onResetTutorials={handleResetTutorials}
+            />
           )}
         </main>
 

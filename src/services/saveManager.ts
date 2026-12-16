@@ -14,6 +14,7 @@ export const DEFAULT_SAVE: SaveState = {
   levelStars: {},
   highScores: {},
   currentCheckpoint: null,
+  completedTutorials: [],
 };
 
 export function loadSaveState(): SaveState {
@@ -35,6 +36,9 @@ export function loadSaveState(): SaveState {
       restoredLocations: Array.isArray(parsed.restoredLocations) ? parsed.restoredLocations : [],
       levelStars: parsed.levelStars ?? {},
       highScores: parsed.highScores ?? {},
+      completedTutorials: Array.isArray(parsed.completedTutorials)
+        ? parsed.completedTutorials
+        : [],
     };
   } catch {
     return structuredClone(DEFAULT_SAVE);

@@ -162,6 +162,59 @@ export interface PuzzleDefinition {
   tiles: PuzzleTileDef[];
 }
 
+export type TutorialId =
+  | 'TUT01'
+  | 'TUT02'
+  | 'TUT03'
+  | 'TUT04'
+  | 'TUT05'
+  | 'TUT06'
+  | 'TUT07'
+  | 'TUT08'
+  | 'TUT09'
+  | 'TUT10'
+  | 'TUT11'
+  | 'TUT12'
+  | 'TUT13'
+  | 'TUT14'
+  | 'TUT15'
+  | 'TUT16'
+  | 'TUT17'
+  | 'TUT18';
+
+export type TutorialSpeaker = 'Lạc Ông' | 'Lạc Vũ' | 'Mộc Lan';
+export type TutorialCategory = 'BASIC' | 'MECHANICS' | 'BOSS' | 'OUT_OF_COMBAT';
+export type TutorialTargetRegion =
+  | 'none'
+  | 'spirit-bar'
+  | 'tukhi-bar'
+  | 'item-btn'
+  | 'boss-qte'
+  | 'boss-top'
+  | 'enemy-spot';
+
+export interface TutorialDialogueLine {
+  speaker: TutorialSpeaker;
+  text: string;
+}
+
+export interface TutorialStepEntry {
+  id: TutorialId;
+  title: string;
+  triggerCondition: string;
+  category: TutorialCategory;
+  pausesGame: boolean;
+  isToast?: boolean;
+  requiresPractice?: boolean;
+  targetRegion: TutorialTargetRegion;
+  confirmLabel: string;
+  headline?: string;
+  subheadline?: string;
+  lines: TutorialDialogueLine[];
+  bullets?: string[];
+  badgeLabel?: string;
+}
+
 export interface SaveState {
   playerId: string;
   coins: number;
@@ -174,6 +227,7 @@ export interface SaveState {
   levelStars: Record<string, number>;
   highScores: Record<string, number>;
   currentCheckpoint: string | null;
+  completedTutorials: string[];
 }
 
 export type ScreenId =

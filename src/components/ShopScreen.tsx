@@ -1,12 +1,18 @@
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Bell, Check, Coins, Gem, Shield, ShoppingBag, Sparkles } from 'lucide-react';
+import { TUTORIAL_MAP } from '../data/tutorials';
 import { resolveImageSrc, type ImageSlotKey } from '../services/assetStore';
+import { audioManager } from '../services/audioManager';
 import { ITEMS } from '../services/dataRegistry';
 import type { SaveState } from '../types/game';
+import { TutorialQuickToast } from './TutorialOverlay';
 
 const SHOP_BANNER_IMG = '/src/assets/images/homach_shop_keeper_1797347710627.jpg';
 
 interface ShopScreenProps {
   saveState: SaveState;
+  showFirstVisitTutorial?: boolean;
+  onDismissTutorial?: () => void;
   onBuyItem: (itemId: string) => void;
   onEquipItem: (itemId: string) => void;
   onBack: () => void;
@@ -30,12 +36,39 @@ function DefaultItemEmblem({ itemId, active }: { itemId: string; active: boolean
 
 export function ShopScreen({
   saveState,
+  showFirstVisitTutorial = false,
+  onDismissTutorial,
   onBuyItem,
   onEquipItem,
   onBack,
 }: ShopScreenProps) {
+  const [showMocLanGuide, setShowMocLanGuide] = useState(showFirstVisitTutorial);
+
+  useEffect(() => {
+    if (!showFirstVisitTutorial) return;
+    audioManager.playTutorialCue();
+    onDismissTutorial?.();
+    const timer = setTimeout(() => {
+      setShowMocLanGuide(false);
+    }, 6500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const tut11Text =
+    TUTORIAL_MAP.get('TUT11')?.lines[0]?.text ??
+    'Hãy sử dụng Linh Đồng thu thập được trong hành trình để sở hữu những pháp khí mới.';
+
   return (
-    <div className="flex h-full flex-col bg-[#120e0b] text-[#f4ede2]">
+    <div className="relative flex h-full flex-col bg-[#120e0b] text-[#f4ede2]">
+      {showMocLanGuide && (
+        <TutorialQuickToast
+          speaker="Mộc Lan"
+          text={tut11Text}
+          onDismiss={() => setShowMocLanGuide(false)}
+        />
+      )}
+
       {/* Illustrated Shop Banner Header */}
       <div className="relative h-40 shrink-0 overflow-hidden bg-[#1e150e]">
         <img
