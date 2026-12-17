@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Coins } from 'lucide-react';
+import shopBannerImg from '../assets/images/homach_shop_keeper_1797347710627.jpg';
 import { TUTORIAL_MAP } from '../data/tutorials';
 import { resolveImageSrc, type ImageSlotKey } from '../services/assetStore';
 import { audioManager } from '../services/audioManager';
@@ -7,8 +8,6 @@ import { ITEMS } from '../services/dataRegistry';
 import type { SaveState } from '../types/game';
 import { DuoIcon } from './GameIcon';
 import { TutorialQuickToast } from './TutorialOverlay';
-
-const SHOP_BANNER_IMG = '/src/assets/images/homach_shop_keeper_1797347710627.jpg';
 
 interface ShopScreenProps {
   saveState: SaveState;
@@ -43,6 +42,8 @@ export function ShopScreen({
   onBack,
 }: ShopScreenProps) {
   const [showMocLanGuide, setShowMocLanGuide] = useState(showFirstVisitTutorial);
+  const [bannerFailed, setBannerFailed] = useState(false);
+  const [failedIcons, setFailedIcons] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!showFirstVisitTutorial) return;
@@ -71,16 +72,20 @@ export function ShopScreen({
       )}
 
       {/* Illustrated Shop Banner Header */}
-      <div className="relative h-40 shrink-0 overflow-hidden bg-[#1e150e]">
-        <img
-          src={SHOP_BANNER_IMG}
-          alt="Mộc Lan Pháp Khí Các"
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover"
-        />
+      <div className="relative h-32 sm:h-40 shrink-0 overflow-hidden bg-gradient-to-br from-[#2a1d11] via-[#1e150e] to-[#120e0b]">
+        {!bannerFailed && (
+          <img
+            src={shopBannerImg}
+            alt="Mộc Lan Pháp Khí Các"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setBannerFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-b from-[#0d0a08]/75 via-[#0d0a08]/30 to-[#120e0b]" />
 
-        <div className="absolute inset-x-4 top-3.5 flex items-center justify-between gap-2">
+        <div className="absolute inset-x-3.5 top-3 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onBack}
@@ -90,11 +95,13 @@ export function ShopScreen({
             Quay lại
           </button>
           <div className="game-panel flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1 font-mono text-xs font-bold text-[#f3cf7a] tabular-nums">
-            {linhDongIcon ? (
+            {linhDongIcon && !failedIcons['linhDong'] ? (
               <img
                 src={linhDongIcon}
                 alt="Linh Đồng"
+                decoding="async"
                 referrerPolicy="no-referrer"
+                onError={() => setFailedIcons((prev) => ({ ...prev, linhDong: true }))}
                 className="h-5 w-5 shrink-0 object-contain"
               />
             ) : (
@@ -104,11 +111,11 @@ export function ShopScreen({
           </div>
         </div>
 
-        <div className="absolute inset-x-4 bottom-2.5">
+        <div className="absolute inset-x-4 bottom-2">
           <p className="text-[11px] font-semibold text-[#f3cf7a] drop-shadow">
             Tiệm Rèn & Bùa Chú Cổ
           </p>
-          <h2 className="font-display text-3xl font-bold text-[#faf0dc] drop-shadow">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#faf0dc] drop-shadow leading-tight">
             Mộc Lan Pháp Khí Các
           </h2>
         </div>
@@ -118,7 +125,7 @@ export function ShopScreen({
         Trang bị tối đa 1 vật phẩm hỗ trợ chiến đấu (dùng khi đầy 100 Tụ Khí). Hồi Mạch Ngọc tự kích hoạt khi cạn Linh Lực ở màn thường.
       </p>
 
-      <div className="no-scrollbar flex-1 space-y-3 overflow-y-auto p-4">
+      <div className="no-scrollbar flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-4">
         {ITEMS.filter((it) => it.inDemo).map((item) => {
           const isOwned = saveState.ownedItems.includes(item.itemId);
           const isEquipped = saveState.equippedSupportItem === item.itemId;
@@ -143,11 +150,13 @@ export function ShopScreen({
                       : 'border-[#3e3326] bg-[#110e0b]'
                   }`}
                 >
-                  {customIcon ? (
+                  {customIcon && !failedIcons[item.itemId] ? (
                     <img
                       src={customIcon}
                       alt={item.displayName}
+                      decoding="async"
                       referrerPolicy="no-referrer"
+                      onError={() => setFailedIcons((prev) => ({ ...prev, [item.itemId]: true }))}
                       className="h-12 w-12 rounded-lg object-contain"
                     />
                   ) : (

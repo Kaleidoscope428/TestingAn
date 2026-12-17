@@ -169,22 +169,22 @@ export function PuzzleScreen({
   };
 
   return (
-    <div className="flex h-full flex-col justify-between bg-gradient-to-b from-[#13211e] via-[#13100d] to-[#0f0c09] p-5 text-[#f4ede2]">
+    <div className="no-scrollbar flex h-full flex-col justify-between gap-3 overflow-y-auto bg-gradient-to-b from-[#13211e] via-[#13100d] to-[#0f0c09] p-4 sm:p-5 text-[#f4ede2]">
       <div>
         <p className="text-xs font-semibold text-[#38d9c0]">
           Khôi Phục Long Mạch · {puzzle.locationName}
         </p>
-        <h2 className="mt-1 font-display text-3xl font-bold text-[#faf0dc]">
+        <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#faf0dc]">
           Nối Mạch Linh Khí
         </h2>
-        <p className="mt-1.5 text-xs leading-relaxed text-[#cbbda6]">
+        <p className="mt-1 text-xs leading-relaxed text-[#cbbda6]">
           Chạm vào các ô đá để xoay 90°. Dẫn toàn bộ mạch ngọc nối liền về tâm Trống Đồng không để hở đầu nối.
         </p>
       </div>
 
       {/* 3x3 Puzzle Board */}
       <div className="my-auto flex flex-col items-center">
-        <div className="game-panel grid grid-cols-3 gap-2.5 rounded-2xl p-3.5">
+        <div className="game-panel grid grid-cols-3 gap-2 sm:gap-2.5 rounded-2xl p-3 sm:p-3.5">
           {puzzle.tiles.map((tile, idx) => {
             const isConnected = evaluation.connectedSet.has(idx);
             const rot = rotations[idx];
@@ -196,7 +196,7 @@ export function PuzzleScreen({
                 onClick={() => handleRotate(idx)}
                 disabled={tile.fixed || solved}
                 aria-label={`Ô ${tile.row + 1}-${tile.col + 1}`}
-                className={`relative flex h-24 w-24 items-center justify-center rounded-xl border transition-colors ${
+                className={`relative flex h-[min(22vw,88px)] w-[min(22vw,88px)] items-center justify-center rounded-xl border transition-colors ${
                   tile.fixed
                     ? 'border-[#d4a24c] bg-[#2a2013] cursor-default'
                     : isConnected
@@ -206,7 +206,7 @@ export function PuzzleScreen({
               >
                 <svg
                   viewBox="0 0 100 100"
-                  className="h-20 w-20 transition-transform duration-150 ease-out"
+                  className="h-[82%] w-[82%] transition-transform duration-150 ease-out"
                   style={{ transform: `rotate(${rot * 90}deg)` }}
                 >
                   {/* Pipe arms in base orientation (0 deg) */}

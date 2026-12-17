@@ -8,12 +8,24 @@
 
 @layer base {
   html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  html,
   body {
     font-family: var(--font-sans);
     background-color: #0e0b09;
     color: #f4ede2;
     overscroll-behavior: none;
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
 
   h1,

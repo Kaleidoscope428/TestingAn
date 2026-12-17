@@ -1,9 +1,10 @@
+import { useEffect, useRef, useState } from 'react';
 import { Coins, Star } from 'lucide-react';
-import { resolveImageSrc } from '../services/assetStore';
+import { resolveImageSrc, resolvePublicUrl } from '../services/assetStore';
 import type { VictorySummary } from '../types/game';
 import { DuoIcon } from './GameIcon';
 
-const VICTORY_VIDEO_SRC = '/assets/final/end-game/victory.mp4';
+const VICTORY_VIDEO_SRC = resolvePublicUrl('/assets/final/end-game/victory.mp4');
 
 interface VictoryModalProps {
   summary: VictorySummary;
@@ -19,19 +20,31 @@ export function VictoryModal({
   onBackToMap,
 }: VictoryModalProps) {
   const linhDongIcon = resolveImageSrc('item_linhDong');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [iconFailed, setIconFailed] = useState(false);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.muted = true;
+    void vid.play().catch(() => {});
+  }, []);
+
   return (
-    <div className="relative flex h-full flex-col justify-between overflow-hidden bg-[#050403] p-5 text-[#f4ede2]">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(circle_at_50%_24%,rgba(240,201,117,0.18),transparent_70%)]" />
+    <div className="no-scrollbar relative flex h-full flex-col justify-between gap-3 overflow-y-auto bg-[#050403] p-4 sm:p-5 text-[#f4ede2]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(circle_at_50%_24%,rgba(240,201,117,0.18),transparent_70%)]" />
 
       {/* Top End-Game Victory Video Showcase */}
-      <div className="relative z-10 flex flex-col items-center text-center">
-        <div className="relative w-full max-w-[340px] aspect-[7/5] overflow-hidden rounded-2xl bg-black">
+      <div className="relative z-10 flex flex-col items-center text-center shrink-0">
+        <div className="relative w-full max-w-[300px] max-h-[26dvh] aspect-[7/5] overflow-hidden rounded-2xl bg-black">
           <video
+            ref={videoRef}
             src={VICTORY_VIDEO_SRC}
             autoPlay
             loop
             muted
             playsInline
+            preload="auto"
             aria-label="Chiến Thắng"
             className="h-full w-full object-contain mix-blend-screen"
           />
@@ -39,13 +52,13 @@ export function VictoryModal({
         </div>
 
         <h2 className="sr-only">Chiến Thắng</h2>
-        <p className="-mt-2 text-xs font-bold tracking-wider text-[#38d9c0]">
+        <p className="-mt-1 text-xs font-bold tracking-wider text-[#38d9c0]">
           {summary.isReplay ? 'Hoàn Thành (Chơi Lại)' : 'Chiến Thắng Lần Đầu'} ·{' '}
           {summary.isBoss ? 'Đã Đẩy Lùi Xương Cuồng' : 'Bảo Vệ Làng Thành Công'}
         </p>
 
         {/* 3 Stars Trophy Medallions */}
-        <div className="mt-3 flex items-end justify-center gap-3">
+        <div className="mt-2.5 flex items-end justify-center gap-3">
           {[1, 2, 3].map((s) => {
             const earned = s <= summary.starsEarned;
             const isCenter = s === 2;
@@ -53,7 +66,7 @@ export function VictoryModal({
               <div
                 key={s}
                 className={`flex items-center justify-center rounded-2xl border transition-transform ${
-                  isCenter ? 'h-14 w-14 -translate-y-1' : 'h-11 w-11'
+                  isCenter ? 'h-13 w-13 -translate-y-1' : 'h-10 w-10'
                 } ${
                   earned
                     ? 'border-[#f6dc9c] bg-[#36250b] shadow-[0_0_24px_rgba(251,191,36,0.35)]'
@@ -61,7 +74,7 @@ export function VictoryModal({
                 }`}
               >
                 <Star
-                  className={`${isCenter ? 'h-8 w-8' : 'h-6 w-6'} ${
+                  className={`${isCenter ? 'h-7 w-7' : 'h-5 w-5'} ${
                     earned
                       ? 'fill-[#fbbf24] text-[#fbbf24]'
                       : 'fill-transparent text-[#4a3e30]'
@@ -72,14 +85,14 @@ export function VictoryModal({
           })}
         </div>
 
-        <p className="mt-2 text-xs text-[#cbbda6] tabular-nums">
+        <p className="mt-1.5 text-xs text-[#cbbda6] tabular-nums">
           Linh lực còn {summary.spiritRemaining}/{summary.maxSpirit} · Multi Kill ≥3:{' '}
           {summary.multiKill3PlusCount} lần
         </p>
       </div>
 
       {/* Score & Coin Breakdown */}
-      <div className="relative z-10 game-panel rounded-2xl p-3.5 space-y-2 text-sm">
+      <div className="relative z-10 game-panel rounded-2xl p-3 sm:p-3.5 space-y-1.5 text-sm shrink-0">
         <div className="flex items-center justify-between border-b border-[#3a2f22] pb-2">
           <span className="text-[#cbbda6] font-medium">Tổng điểm</span>
           <span className="font-mono text-lg font-extrabold text-[#faf0dc] tabular-nums">
@@ -117,11 +130,13 @@ export function VictoryModal({
 
         <div className="flex items-center justify-between border-t border-[#3a2f22] pt-2 font-bold text-[#f3cf7a]">
           <span className="flex items-center gap-1.5">
-            {linhDongIcon ? (
+            {linhDongIcon && !iconFailed ? (
               <img
                 src={linhDongIcon}
                 alt="Linh Đồng"
+                decoding="async"
                 referrerPolicy="no-referrer"
+                onError={() => setIconFailed(true)}
                 className="h-5 w-5 shrink-0 object-contain"
               />
             ) : (
@@ -136,7 +151,7 @@ export function VictoryModal({
       </div>
 
       {/* Tactile Game Actions */}
-      <div className="relative z-10 flex flex-col gap-2">
+      <div className="relative z-10 flex flex-col gap-2 shrink-0">
         {!summary.isBoss && (
           <button
             type="button"

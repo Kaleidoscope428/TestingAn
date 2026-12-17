@@ -11,6 +11,8 @@ import {
   getLoadedImage,
   preloadAllImageSlots,
   resolveImageSrc,
+  resolvePublicUrl,
+  waitForImageSlot,
   type ImageSlotKey,
 } from '../services/assetStore';
 import {
@@ -27,6 +29,7 @@ import {
   setLamClip,
   startLamEnter,
   triggerLamDefeat,
+  waitForCoreLamSheets,
   type LamAnimState,
 } from '../services/lamAnimator';
 import {
@@ -34,6 +37,7 @@ import {
   getEnemySheetSpec,
   hasEnemySheet,
   preloadEnemySheets,
+  waitForCoreEnemySheets,
 } from '../services/enemyAnimator';
 import {
   advanceBossAnim,
@@ -50,6 +54,7 @@ import {
 import {
   createRuneLabel,
   preloadRuneEffectKit,
+  waitForCoreRuneKit,
   type RuneLabelInstance,
 } from '../services/runeEffectKit';
 import type {
@@ -65,6 +70,28 @@ import { DuoIcon, PLAYER_AVATARS } from './GameIcon';
 import { SymbolGlyph } from './SymbolGlyph';
 import { TutorialCodexModal } from './TutorialCodexModal';
 import { TutorialOverlay, TutorialQuickToast } from './TutorialOverlay';
+
+const DEFEAT_VIDEO_SRC = resolvePublicUrl('/assets/final/end-game/defeat.mp4');
+
+function triggerHaptic(pattern: number | number[]) {
+  if (audioManager.isMuted()) return;
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // Ignore if blocked by WebView permissions
+    }
+  }
+}
+
+interface ViewportMetrics {
+  cssW: number;
+  cssH: number;
+  dpr: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
 
 const LAM_ANCHOR_X = 540;
 const LAM_ANCHOR_Y = 1455;
@@ -174,6 +201,15 @@ interface QuickToastState {
   text: string;
 }
 
+interface LastDrawnRuneFeedback {
+  status: 'MATCHED' | 'NO_TARGET' | 'INVALID';
+  symbolId: string | null;
+  label: string;
+  confidence: number;
+  hitCount: number;
+  seq: number;
+}
+
 interface HudSnapshot {
   gameState: GameplayState;
   spirit: number;
@@ -188,6 +224,7 @@ interface HudSnapshot {
   immunityActive: boolean;
   slowActive: boolean;
   feverLocked: boolean;
+  lastDrawnRune: LastDrawnRuneFeedback | null;
   multiKillBanner: { label: string; kills: number; bonus: number } | null;
   dialogue: DialogueLine | null;
   activeTutorial: TutorialQueueItem | null;
@@ -256,7 +293,24 @@ export function BattleArena({
   onOpenShop,
   onRestartLevel,
 }: BattleArenaProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const defeatVideoRef = useRef<HTMLVideoElement | null>(null);
+  const viewportRef = useRef<ViewportMetrics>({
+    cssW: 412,
+    cssH: 892,
+    dpr: 1,
+    scale: 412 / REF_W,
+    offsetX: 0,
+    offsetY: (892 - REF_H * (412 / REF_W)) / 2,
+  });
+  const [bossQteTopPx, setBossQteTopPx] = useState<number>(() =>
+    Math.max(76, Math.round(viewportRef.current.offsetY + 450 * viewportRef.current.scale))
+  );
+  const [bossTopPx, setBossTopPx] = useState<number>(() =>
+    Math.max(42, Math.round(viewportRef.current.offsetY + 125 * viewportRef.current.scale))
+  );
+  const [assetsReady, setAssetsReady] = useState(false);
   const [muted, setMuted] = useState(audioManager.isMuted());
   const [showCodex, setShowCodex] = useState(false);
 
@@ -292,6 +346,7 @@ export function BattleArena({
     immunityActive: false,
     slowActive: false,
     feverLocked: false,
+    lastDrawnRune: null,
     multiKillBanner: null,
     dialogue: null,
     activeTutorial: null,
@@ -339,6 +394,7 @@ export function BattleArena({
 
     // Normal level spawn runtime
     spawnIndex: 0,
+    spawnClock: 0,
     pendingSpawnQueue: [...(level.spawnEvents ?? [])].slice(0, 0),
     nextQueueSpawnTime: 0,
     totalSpawnedCount: 0,
@@ -379,6 +435,8 @@ export function BattleArena({
     drawElapsed: 0,
     recognitionCooldown: 0,
     pendingCompletedGesture: null as Point2D[][] | null,
+    lastDrawnRune: null as LastDrawnRuneFeedback | null,
+    lastDrawnRuneSeq: 0,
     feedbackTrail: [] as { strokes: Point2D[][]; color: string; alpha: number }[],
 
     // Boss runtime
@@ -540,6 +598,72 @@ export function BattleArena({
     });
   };
 
+  // Responsive DPR-aware Canvas sizing + aspect-preserving stage metrics
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const updateMetrics = () => {
+      const rect = container.getBoundingClientRect();
+      const cssW = Math.max(1, Math.round(rect.width));
+      const cssH = Math.max(1, Math.round(rect.height));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const scale = Math.min(cssW / REF_W, cssH / REF_H);
+      const offsetX = (cssW - REF_W * scale) / 2;
+      const offsetY = (cssH - REF_H * scale) / 2;
+
+      const targetW = Math.round(cssW * dpr);
+      const targetH = Math.round(cssH * dpr);
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
+
+      viewportRef.current = { cssW, cssH, dpr, scale, offsetX, offsetY };
+      setBossQteTopPx(Math.max(76, Math.round(offsetY + 450 * scale)));
+      setBossTopPx(Math.max(42, Math.round(offsetY + 125 * scale)));
+    };
+
+    updateMetrics();
+    const ro = new ResizeObserver(updateMetrics);
+    ro.observe(container);
+    window.addEventListener('orientationchange', updateMetrics);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('orientationchange', updateMetrics);
+    };
+  }, []);
+
+  // Auto-pause battle on Android backgrounding / screen lock / app switch
+  useEffect(() => {
+    const pauseIfPlaying = () => {
+      const sim = simRef.current;
+      if (sim.gameState === 'PLAYING') {
+        sim.gameState = 'PAUSED';
+        sim.activePointerId = null;
+        sim.currentStroke = [];
+        setHud((prev) => ({ ...prev, gameState: 'PAUSED' }));
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') pauseIfPlaying();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', pauseIfPlaying);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', pauseIfPlaying);
+    };
+  }, []);
+
+  // Ensure defeat video autoplays on Android WebView
+  useEffect(() => {
+    if (hud.gameState !== 'DEFEAT') return;
+    const vid = defeatVideoRef.current;
+    if (!vid) return;
+    vid.muted = true;
+    void vid.play().catch(() => {});
+  }, [hud.gameState]);
+
   // Main deterministic frame loop
   useEffect(() => {
     preloadAllImageSlots();
@@ -547,21 +671,49 @@ export function BattleArena({
     preloadEnemySheets();
     preloadRuneEffectKit();
     if (level.levelType === 'BOSS') {
-      preloadBossAssets();
+      void preloadBossAssets();
     }
+
+    let cancelled = false;
     let rafId = 0;
     let lastTs = performance.now();
+    let lastHudSyncMs = 0;
+    let lastHudSig = '';
 
-    // Trigger opening level tutorials (TUT01 for DS_01, TUT14 for BOSS_01)
-    if (level.levelId === 'DS_01' && !completedTutorialsRef.current.has('TUT01')) {
-      simRef.current.pendingLamEnterAfterTut = true;
-      enqueueTutorial({ id: 'TUT01' });
-    } else if (level.levelType === 'BOSS' && !completedTutorialsRef.current.has('TUT14')) {
-      simRef.current.pendingLamEnterAfterTut = true;
-      enqueueTutorial({ id: 'TUT14' });
-    } else {
-      startLamEnter(simRef.current.lamAnim);
+    const coreReadyTasks: Promise<void>[] = [
+      waitForImageSlot(level.levelType === 'BOSS' ? 'bgBoss' : 'bgNormal', 1500),
+      waitForImageSlot('trongDong', 1500),
+      waitForCoreLamSheets(1500),
+      waitForCoreEnemySheets(1500),
+      waitForCoreRuneKit(1500),
+    ];
+    if (level.levelType === 'BOSS') {
+      coreReadyTasks.push(preloadBossAssets());
     }
+
+    const startCombat = () => {
+      if (cancelled) return;
+      setAssetsReady(true);
+      lastTs = performance.now();
+
+      // Trigger opening level tutorials (TUT01 for DS_01, TUT14 for BOSS_01)
+      if (level.levelId === 'DS_01' && !completedTutorialsRef.current.has('TUT01')) {
+        simRef.current.pendingLamEnterAfterTut = true;
+        enqueueTutorial({ id: 'TUT01' });
+      } else if (level.levelType === 'BOSS' && !completedTutorialsRef.current.has('TUT14')) {
+        simRef.current.pendingLamEnterAfterTut = true;
+        enqueueTutorial({ id: 'TUT14' });
+      } else {
+        startLamEnter(simRef.current.lamAnim);
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    void Promise.race([
+      Promise.all(coreReadyTasks),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]).then(startCombat);
 
     const spawnParticles = (x: number, y: number, color: string, count: number) => {
       const sim = simRef.current;
@@ -769,6 +921,26 @@ export function BattleArena({
               !targetEnemy ||
               !targetEnemy.symbols.includes(result.symbolId)
             ) {
+              if (result.isValid && result.symbolId) {
+                const recognizedDef = getEffectiveSymbol(result.symbolId);
+                sim.lastDrawnRune = {
+                  status: 'NO_TARGET',
+                  symbolId: result.symbolId,
+                  label: recognizedDef?.displayName ?? result.symbolId,
+                  confidence: Math.round(result.score * 100),
+                  hitCount: 0,
+                  seq: ++sim.lastDrawnRuneSeq,
+                };
+              } else {
+                sim.lastDrawnRune = {
+                  status: 'INVALID',
+                  symbolId: null,
+                  label: 'Chưa nhận diện',
+                  confidence: Math.round((result.score ?? 0) * 100),
+                  hitCount: 0,
+                  seq: ++sim.lastDrawnRuneSeq,
+                };
+              }
               sim.feedbackTrail.push({ strokes: gesture, color: '#ef4444', alpha: 0.9 });
               if (sim.lamAnim.clip === 'raise' || sim.lamAnim.clip === 'charge') {
                 setLamClip(sim.lamAnim, 'recover');
@@ -779,6 +951,14 @@ export function BattleArena({
             } else {
               const symId = result.symbolId;
               const symDef = getEffectiveSymbol(symId);
+              sim.lastDrawnRune = {
+                status: 'MATCHED',
+                symbolId: symId,
+                label: symDef?.displayName ?? symId,
+                confidence: Math.round(result.score * 100),
+                hitCount: 1,
+                seq: ++sim.lastDrawnRuneSeq,
+              };
               const symIdx = targetEnemy.symbols.indexOf(symId);
               targetEnemy.symbols.splice(symIdx, 1);
               targetEnemy.runeLabel.hit(symId);
@@ -1024,13 +1204,20 @@ export function BattleArena({
         }
 
         // ============================================================
-        // STEP 1: Spawn due enemies
+        // STEP 1: Spawn due enemies (with progressive match-time acceleration)
         // ============================================================
         if (sim.gameplayTime >= sim.reviveSpawnHoldUntil) {
           if (level.levelType === 'NORMAL' && level.spawnEvents) {
+            // Keep first 15s calm for tutorials, then ramp spawn tempo 1.0x -> 2.35x over the match
+            const spawnRamp =
+              sim.gameplayTime < 15
+                ? 1.0
+                : 1.0 + Math.min(1.35, ((sim.gameplayTime - 15) / 70) * 1.35);
+            sim.spawnClock += dt * spawnRamp;
+
             while (
               sim.spawnIndex < level.spawnEvents.length &&
-              level.spawnEvents[sim.spawnIndex].time <= sim.gameplayTime
+              level.spawnEvents[sim.spawnIndex].time <= sim.spawnClock
             ) {
               sim.pendingSpawnQueue.push(level.spawnEvents[sim.spawnIndex]);
               sim.spawnIndex += 1;
@@ -1048,8 +1235,9 @@ export function BattleArena({
               const ev = sim.pendingSpawnQueue.shift()!;
               spawnEnemyInstance(ev.enemyId, ev.lane, ev.symbols, false, false);
               sim.totalSpawnedCount += 1;
-              sim.nextQueueSpawnTime =
-                sim.gameplayTime + CONSTANTS.arena.queueSpawnMinInterval;
+              const queueGap =
+                CONSTANTS.arena.queueSpawnMinInterval / Math.max(1, spawnRamp * 0.85);
+              sim.nextQueueSpawnTime = sim.gameplayTime + queueGap;
             }
           } else if (level.levelType === 'BOSS' && level.bossConfig) {
             const phase = level.bossConfig.phases[sim.bossPhaseIndex];
@@ -1109,8 +1297,9 @@ export function BattleArena({
                 }
               }
             } else {
-              // Periodic summon when unlocked (skip if at maxActiveEnemies)
-              sim.bossSummonTimer += dt;
+              // Periodic summon accelerates gradually as phase duration grows (1.0x -> 1.65x)
+              const bossSpawnRamp = 1.0 + Math.min(0.65, sim.bossPhaseTime / 75);
+              sim.bossSummonTimer += dt * bossSpawnRamp;
               if (sim.bossSummonTimer >= phase.summonInterval) {
                 sim.bossSummonTimer -= phase.summonInterval;
                 const lanesOrder: (1 | 2 | 3)[] = [1, 2, 3];
@@ -1237,6 +1426,14 @@ export function BattleArena({
 
           const result = recognizeGesture(gesture, level.allowedSymbols);
           if (!result.isValid || !result.symbolId) {
+            sim.lastDrawnRune = {
+              status: 'INVALID',
+              symbolId: null,
+              label: 'Chưa nhận diện',
+              confidence: Math.round((result.score ?? 0) * 100),
+              hitCount: 0,
+              seq: ++sim.lastDrawnRuneSeq,
+            };
             sim.feedbackTrail.push({ strokes: gesture, color: '#ef4444', alpha: 0.9 });
             if (sim.lamAnim.clip === 'raise' || sim.lamAnim.clip === 'charge') {
               setLamClip(sim.lamAnim, 'recover');
@@ -1325,6 +1522,7 @@ export function BattleArena({
               }
 
               if (killedList.length >= 2) {
+                triggerHaptic([16, 28, 16]);
                 spawnRipple(LAM_ANCHOR_X, LAM_ANCHOR_Y - 88, '#fbbf24', 180, 0.38, 4);
                 sim.multiKillBanner = {
                   label: tier.label,
@@ -1332,6 +1530,8 @@ export function BattleArena({
                   bonus: gainedMultiCoins,
                 };
                 sim.multiKillBannerTimer = 1.6;
+              } else {
+                triggerHaptic(12);
               }
             }
 
@@ -1346,6 +1546,7 @@ export function BattleArena({
               const expectedSymbol = phase.sequence[sim.bossSequenceIndex];
               if (expectedSymbol === symId) {
                 bossProgressed = true;
+                triggerHaptic(14);
                 sim.bossSequenceIndex += 1;
                 sim.bossHitFlash = 0.28;
                 sim.beams.push({
@@ -1369,6 +1570,7 @@ export function BattleArena({
                     sim.bossAttackTimer = 0;
                     sim.bossInterruptCount = 0;
                     triggeredInterrupt = true;
+                    triggerHaptic([24, 30, 24]);
                     if (!interruptBossAttack(sim.bossAnim)) {
                       playBossAction(sim.bossAnim, 'interrupt');
                     }
@@ -1412,6 +1614,16 @@ export function BattleArena({
                 }
               }
             }
+
+            const totalHits = affectedCount + (bossProgressed ? 1 : 0);
+            sim.lastDrawnRune = {
+              status: totalHits > 0 ? 'MATCHED' : 'NO_TARGET',
+              symbolId: symId,
+              label: symDef?.displayName ?? symId,
+              confidence: Math.round(result.score * 100),
+              hitCount: totalHits,
+              seq: ++sim.lastDrawnRuneSeq,
+            };
 
             if (affectedCount > 0 || bossProgressed) {
               sim.lamCastTimer = 0.45;
@@ -1606,6 +1818,7 @@ export function BattleArena({
           sim.spirit = Math.max(0, sim.spirit - totalFrameDamage);
           sim.drumShakeTimer = 0.35;
           sim.hitVignetteTimer = 0.34;
+          triggerHaptic(38);
           audioManager.playDrumHit();
           sim.banners.push({
             id: sim.nextBannerId++,
@@ -1790,9 +2003,9 @@ export function BattleArena({
       sim.feedbackTrail = sim.feedbackTrail.filter((t) => t.alpha > 0);
 
       // ============================================================
-      // STEP 10: Render Canvas & Sync HUD
+      // STEP 10: Render Canvas & Throttled HUD Sync (~15Hz or on state change)
       // ============================================================
-      renderArena(canvasRef.current, sim, level);
+      renderArena(canvasRef.current, sim, level, viewportRef.current);
 
       // Compute non-cluttering ambient dialogue during normal PLAYING
       let dialogue: DialogueLine | null = null;
@@ -1826,9 +2039,9 @@ export function BattleArena({
       let waveLabel = 'Chuẩn bị';
       let progressText = '';
       if (level.levelType === 'NORMAL' && level.spawnEvents) {
-        if (sim.gameplayTime < 20) waveLabel = 'Khởi đầu';
-        else if (sim.gameplayTime < 50) waveLabel = 'Đợt 1 / 3';
-        else if (sim.gameplayTime < 85) waveLabel = 'Đợt 2 / 3';
+        if (sim.spawnClock < 20) waveLabel = 'Khởi đầu';
+        else if (sim.spawnClock < 50) waveLabel = 'Đợt 1 / 3';
+        else if (sim.spawnClock < 85) waveLabel = 'Đợt 2 / 3';
         else waveLabel = 'Đợt 3 / 3';
         progressText = `${sim.totalSpawnedCount} / ${level.spawnEvents.length} quái`;
       } else if (level.bossConfig && activePhase) {
@@ -1838,65 +2051,104 @@ export function BattleArena({
           : 'Dọn đợt mở đầu';
       }
 
-      setHud({
-        gameState: sim.gameState,
-        spirit: sim.spirit,
-        maxSpirit: sim.maxSpirit,
-        fever: sim.fever,
-        score: sim.score,
-        pendingCoins: sim.enemyCoinsRaw + sim.multiKillCoinsRaw,
+      const immunityActive = sim.gameplayTime < sim.immunityUntil;
+      const slowActive = sim.gameplayTime < sim.slowUntil;
+      const feverLocked = sim.gameplayTime < sim.feverLockedUntil;
+      const hudSig = [
+        sim.gameState,
+        sim.spirit,
+        sim.fever,
+        sim.score,
+        sim.enemyCoinsRaw + sim.multiKillCoinsRaw,
         waveLabel,
         progressText,
-        itemCooldownRemaining: sim.itemCooldownRemaining,
-        itemUsesRemaining: sim.itemUsesRemaining,
-        immunityActive: sim.gameplayTime < sim.immunityUntil,
-        slowActive: sim.gameplayTime < sim.slowUntil,
-        feverLocked: sim.gameplayTime < sim.feverLockedUntil,
-        multiKillBanner: sim.multiKillBanner,
-        dialogue,
-        activeTutorial: sim.activeTutorial,
-        practiceError: sim.practiceError,
-        quickToast: sim.quickToast ? { speaker: sim.quickToast.speaker, text: sim.quickToast.text } : null,
-        bossInfo:
-          level.bossConfig && activePhase
-            ? {
-                phase: sim.bossPhaseIndex + 1,
-                totalPhases: level.bossConfig.phaseCount,
-                sequence: activePhase.sequence,
-                sequenceIndex: sim.bossSequenceIndex,
-                sequenceUnlocked: sim.bossSequenceUnlocked,
-                attackPhase: sim.bossAttackPhase,
-                telegraphProgress:
-                  sim.bossAttackPhase === 'TELEGRAPH'
-                    ? Math.min(1, sim.bossAttackTimer / activePhase.telegraphDuration)
-                    : 0,
-                interruptProgress: sim.bossInterruptCount,
-                interruptRequired: activePhase.interruptRequiredCount,
-                transitionRemaining: Math.max(0, sim.bossTransitionTimer),
-              }
-            : null,
-      });
+        sim.itemUsesRemaining,
+        immunityActive,
+        slowActive,
+        feverLocked,
+        sim.lastDrawnRune?.seq ?? 0,
+        sim.multiKillBanner?.kills ?? 0,
+        dialogue?.text ?? '',
+        sim.activeTutorial?.id ?? '',
+        sim.practiceError ?? '',
+        sim.quickToast?.text ?? '',
+        sim.bossPhaseIndex,
+        sim.bossSequenceUnlocked,
+        sim.bossSequenceIndex,
+        sim.bossAttackPhase,
+        sim.bossInterruptCount,
+      ].join('|');
+
+      if (hudSig !== lastHudSig || now - lastHudSyncMs >= 65) {
+        lastHudSig = hudSig;
+        lastHudSyncMs = now;
+        setHud({
+          gameState: sim.gameState,
+          spirit: sim.spirit,
+          maxSpirit: sim.maxSpirit,
+          fever: sim.fever,
+          score: sim.score,
+          pendingCoins: sim.enemyCoinsRaw + sim.multiKillCoinsRaw,
+          waveLabel,
+          progressText,
+          itemCooldownRemaining: sim.itemCooldownRemaining,
+          itemUsesRemaining: sim.itemUsesRemaining,
+          immunityActive,
+          slowActive,
+          feverLocked,
+          lastDrawnRune: sim.lastDrawnRune,
+          multiKillBanner: sim.multiKillBanner,
+          dialogue,
+          activeTutorial: sim.activeTutorial,
+          practiceError: sim.practiceError,
+          quickToast: sim.quickToast ? { speaker: sim.quickToast.speaker, text: sim.quickToast.text } : null,
+          bossInfo:
+            level.bossConfig && activePhase
+              ? {
+                  phase: sim.bossPhaseIndex + 1,
+                  totalPhases: level.bossConfig.phaseCount,
+                  sequence: activePhase.sequence,
+                  sequenceIndex: sim.bossSequenceIndex,
+                  sequenceUnlocked: sim.bossSequenceUnlocked,
+                  attackPhase: sim.bossAttackPhase,
+                  telegraphProgress:
+                    sim.bossAttackPhase === 'TELEGRAPH'
+                      ? Math.min(1, sim.bossAttackTimer / activePhase.telegraphDuration)
+                      : 0,
+                  interruptProgress: sim.bossInterruptCount,
+                  interruptRequired: activePhase.interruptRequiredCount,
+                  transitionRemaining: Math.max(0, sim.bossTransitionTimer),
+                }
+              : null,
+        });
+      }
 
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+    };
   }, [equippedItem, isDs01Restored, isReplay, level]);
 
-  // Pointer drawing handlers mapped into 1080x1920 logical space
+  // Pointer drawing handlers mapped into 1080x1920 logical stage without stretching
   const toLogicalPoint = (clientX: number, clientY: number): Point2D => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
+    const { scale, offsetX, offsetY } = viewportRef.current;
+    const cssX = clientX - rect.left;
+    const cssY = clientY - rect.top;
     return {
-      x: ((clientX - rect.left) / Math.max(1, rect.width)) * REF_W,
-      y: ((clientY - rect.top) / Math.max(1, rect.height)) * REF_H,
+      x: (cssX - offsetX) / Math.max(0.01, scale),
+      y: (cssY - offsetY) / Math.max(0.01, scale),
     };
   };
 
   const canDrawInCurrentState = (): boolean => {
     const sim = simRef.current;
+    if (!assetsReady) return false;
     if (sim.bossCinematic !== 'NONE') return false;
     if (sim.gameState === 'PLAYING') return true;
     if (sim.gameState === 'TUTORIAL' && sim.activeTutorial) {
@@ -1929,10 +2181,14 @@ export function BattleArena({
     const sim = simRef.current;
     if (!canDrawInCurrentState()) return;
     if (sim.activePointerId !== e.pointerId) return;
-    const pt = toLogicalPoint(e.clientX, e.clientY);
-    const last = sim.currentStroke[sim.currentStroke.length - 1];
-    if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
-      sim.currentStroke.push(pt);
+    const coalesced = e.nativeEvent.getCoalescedEvents?.();
+    const events = coalesced && coalesced.length > 0 ? coalesced : [e.nativeEvent];
+    for (const ev of events) {
+      const pt = toLogicalPoint(ev.clientX, ev.clientY);
+      const last = sim.currentStroke[sim.currentStroke.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
+        sim.currentStroke.push(pt);
+      }
     }
   };
 
@@ -1992,18 +2248,30 @@ export function BattleArena({
     hud.gameState === 'PLAYING';
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#12100e] select-none">
-      {/* Main 1080x1920 Logical Canvas */}
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#12100e] select-none">
+      {/* Main DPR-aware Full-Bleed Canvas */}
       <canvas
         ref={canvasRef}
-        width={REF_W}
-        height={REF_H}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}
         onPointerCancel={handlePointerUpOrCancel}
         className="h-full w-full touch-none cursor-crosshair block"
       />
+
+      {!assetsReady && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#120e0b]/88 text-center p-6">
+          <div className="game-panel rounded-2xl px-5 py-3.5 text-center">
+            <p className="font-display text-xl font-bold text-[#f3cf7a]">
+              Đang Chuẩn Bị Trận Đồ...
+            </p>
+            <p className="mt-1 text-xs text-[#cbbda6]">
+              Đang tải hoạt ảnh & ấn chú cổ
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Top Gameplay HUD (Ultra-Compact & Translucent) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 p-2.5 flex flex-col gap-1.5">
@@ -2022,6 +2290,7 @@ export function BattleArena({
                     <img
                       src={resolveImageSrc('item_linhDong')}
                       alt="Linh Đồng"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-3.5 w-3.5 shrink-0 object-contain"
                     />
@@ -2078,7 +2347,10 @@ export function BattleArena({
       {hud.bossInfo &&
         hud.bossInfo.sequenceUnlocked &&
         hud.bossInfo.sequenceIndex < hud.bossInfo.sequence.length && (
-          <div className="pointer-events-none absolute inset-x-0 top-[23.5%] flex flex-col items-center gap-2 bg-transparent">
+          <div
+            style={{ top: `${bossQteTopPx}px` }}
+            className="pointer-events-none absolute inset-x-0 flex flex-col items-center gap-2 bg-transparent"
+          >
             <div
               key={`qte-${hud.bossInfo.phase}-${hud.bossInfo.sequenceIndex}`}
               className="animate-qte-pop relative flex flex-col items-center gap-1.5"
@@ -2169,7 +2441,7 @@ export function BattleArena({
           name="linh-luc"
           className={`h-4 w-4 ${hud.immunityActive ? 'animate-pulse' : ''}`}
         />
-        <div className="relative h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
+        <div className="relative h-28 sm:h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
           <div
             className={`absolute inset-x-0 bottom-0 rounded-full transition-[height] duration-150 ${
               hud.immunityActive
@@ -2210,7 +2482,7 @@ export function BattleArena({
             hud.fever >= 100 && !hud.feverLocked ? 'animate-pulse' : ''
           }`}
         />
-        <div className="relative h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
+        <div className="relative h-28 sm:h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
           <div
             className={`absolute inset-x-0 bottom-0 rounded-full transition-[height] duration-150 ${
               hud.feverLocked
@@ -2236,18 +2508,24 @@ export function BattleArena({
         </span>
       </div>
 
-      {/* Unobstructed Character Dialogue Strip (Below Trống Đồng, Above Rune Dock) */}
+      {/* Unobstructed Character Dialogue Strip (Below Trống Đồng, Above Recognition Bar) */}
       {hud.dialogue && hud.gameState === 'PLAYING' && (
-        <div className="pointer-events-none absolute inset-x-3 bottom-[62px] flex justify-center">
+        <div className="pointer-events-none absolute inset-x-3 bottom-[64px] flex justify-center">
           <div className="w-full max-w-[356px] rounded-xl border border-white/12 bg-[#0d0a08]/64 px-3 py-1.5 backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.42)]">
             <div className="flex items-center gap-2.5">
               {hud.dialogue.speaker === 'Lam' && (
-                <img
-                  src={PLAYER_AVATARS[saveState.avatarGender ?? 'male']}
-                  alt="Lam"
-                  draggable={false}
-                  className="h-8 w-8 shrink-0 rounded-lg border border-[#38d9c0]/55 object-cover"
-                />
+                <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg border border-[#38d9c0]/55 bg-[#16120e]">
+                  <img
+                    src={PLAYER_AVATARS[saveState.avatarGender ?? 'male']}
+                    alt="Lam"
+                    draggable={false}
+                    className={`h-full w-full object-cover object-top ${
+                      saveState.avatarGender === 'female'
+                        ? 'origin-[61%_33%] scale-[2.25]'
+                        : 'origin-[45%_31%] scale-[2.3]'
+                    }`}
+                  />
+                </div>
               )}
               <div className="min-w-0 flex-1 flex items-start gap-1.5">
                 <span
@@ -2270,19 +2548,95 @@ export function BattleArena({
         </div>
       )}
 
-      {/* Bottom Compact Translucent Rune Dock & Support Skill Trigger */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 flex items-end justify-between gap-2">
-        <div className="pointer-events-auto flex max-w-[calc(100%-166px)] items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/10 bg-[#0d0a08]/42 px-2 py-1 backdrop-blur-md">
-          {level.allowedSymbols.map((symId) => {
-            const sym = getEffectiveSymbol(symId);
-            if (!sym) return null;
-            return (
-              <div key={symId} className="flex shrink-0 flex-col items-center gap-0.5 px-1.5">
-                <SymbolGlyph symbolId={symId} size={18} strokeWidth={10} />
-                <span className="text-[9px] font-medium whitespace-nowrap text-[#cbbda6]/90">{sym.displayName}</span>
+      {/* Bottom Compact Drawn-Rune Recognition Frame & Support Skill Trigger */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2 sm:p-2.5 flex items-end justify-between gap-2">
+        <div
+          aria-live="polite"
+          className={`pointer-events-none flex min-h-[46px] min-w-0 flex-1 max-w-[calc(100%-156px)] sm:max-w-[232px] items-center gap-2 rounded-xl border px-2.5 py-1 backdrop-blur-md transition-colors ${
+            !hud.lastDrawnRune
+              ? 'border-white/12 bg-[#0d0a08]/50'
+              : hud.lastDrawnRune.status === 'MATCHED'
+              ? 'border-[#38d9c0]/55 bg-[#0a1d19]/75 shadow-[0_0_14px_rgba(56,217,192,0.22)]'
+              : hud.lastDrawnRune.status === 'NO_TARGET'
+              ? 'border-[#d4a24c]/45 bg-[#1b140b]/70'
+              : 'border-[#ef4444]/55 bg-[#240c0c]/72'
+          }`}
+        >
+          {!hud.lastDrawnRune ? (
+            <>
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#d4a24c]/40 bg-black/30">
+                <DuoIcon name="luyen-ve" className="h-4 w-4 opacity-85" />
               </div>
-            );
-          })}
+              <div className="min-w-0 flex flex-col leading-tight">
+                <span className="text-[9px] font-bold uppercase tracking-wider text-[#cbbda6]/80">
+                  Nhận diện nét vẽ
+                </span>
+                <span className="text-[11px] font-semibold text-[#f4ede2]/85 truncate">
+                  Vẽ ấn chú để ra đòn
+                </span>
+              </div>
+            </>
+          ) : (
+            <div key={hud.lastDrawnRune.seq} className="flex min-w-0 flex-1 items-center gap-2">
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                  hud.lastDrawnRune.status === 'MATCHED'
+                    ? 'border-[#38d9c0]/65 bg-[#0e2a25]'
+                    : hud.lastDrawnRune.status === 'NO_TARGET'
+                    ? 'border-[#d4a24c]/55 bg-[#281d0e]'
+                    : 'border-[#ef4444]/65 bg-[#331010]'
+                }`}
+              >
+                {hud.lastDrawnRune.symbolId ? (
+                  <SymbolGlyph
+                    symbolId={hud.lastDrawnRune.symbolId}
+                    size={22}
+                    strokeWidth={11}
+                  />
+                ) : (
+                  <span className="font-mono text-sm font-black text-[#fca5a5]">✕</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1 flex flex-col leading-tight">
+                <span
+                  className={`text-[9px] font-bold tracking-wide truncate ${
+                    hud.lastDrawnRune.status === 'MATCHED'
+                      ? 'text-[#5eead4]'
+                      : hud.lastDrawnRune.status === 'NO_TARGET'
+                      ? 'text-[#f3cf7a]'
+                      : 'text-[#fca5a5]'
+                  }`}
+                >
+                  {hud.lastDrawnRune.status === 'MATCHED'
+                    ? `Vừa vẽ · Khớp ${hud.lastDrawnRune.confidence}%`
+                    : hud.lastDrawnRune.status === 'NO_TARGET'
+                    ? `Nhận diện ${hud.lastDrawnRune.confidence}%`
+                    : 'Chưa nhận diện'}
+                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`text-[11px] font-extrabold truncate ${
+                      hud.lastDrawnRune.status === 'INVALID'
+                        ? 'text-[#fecaca]'
+                        : 'text-[#faf0dc]'
+                    }`}
+                  >
+                    {hud.lastDrawnRune.label}
+                  </span>
+                  {hud.lastDrawnRune.status === 'MATCHED' && hud.lastDrawnRune.hitCount > 0 && (
+                    <span className="shrink-0 rounded bg-[#38d9c0]/20 px-1 py-0.2 font-mono text-[9px] font-extrabold text-[#5eead4] tabular-nums">
+                      ×{hud.lastDrawnRune.hitCount}
+                    </span>
+                  )}
+                  {hud.lastDrawnRune.status === 'NO_TARGET' && (
+                    <span className="shrink-0 text-[9px] font-medium text-[#cbbda6]/85">
+                      · Trượt
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {(() => {
@@ -2292,7 +2646,7 @@ export function BattleArena({
               type="button"
               onClick={handleActivateItem}
               disabled={!itemReady}
-              className={`pointer-events-auto flex min-h-[44px] items-center gap-2 rounded-xl px-3 py-1.5 text-left transition-all backdrop-blur-md ${
+              className={`pointer-events-auto flex min-h-[46px] shrink-0 items-center gap-2 rounded-xl px-3 py-1.5 text-left transition-all backdrop-blur-md ${
                 itemReady
                   ? 'tukhi-rainbow-flash border bg-[#d49b38]/92 text-[#191106] cursor-pointer'
                   : 'border border-white/12 bg-[#0d0a08]/40 text-[#cbbda6]/85 cursor-not-allowed'
@@ -2343,6 +2697,8 @@ export function BattleArena({
               tutorial={entry}
               overrideText={hud.activeTutorial.overrideText}
               practiceError={hud.practiceError}
+              bossQteTopPx={bossQteTopPx}
+              bossTopPx={bossTopPx}
               onConfirm={handleConfirmTutorial}
             />
           );
@@ -2462,13 +2818,15 @@ export function BattleArena({
           <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(circle_at_50%_24%,rgba(239,68,68,0.18),transparent_70%)]" />
 
           <div className="relative z-10 flex w-full flex-col items-center text-center">
-            <div className="relative w-full max-w-[320px] aspect-[7/5] overflow-hidden rounded-2xl bg-black">
+            <div className="relative w-full max-w-[300px] max-h-[28dvh] aspect-[7/5] overflow-hidden rounded-2xl bg-black">
               <video
-                src="/assets/final/end-game/defeat.mp4"
+                ref={defeatVideoRef}
+                src={DEFEAT_VIDEO_SRC}
                 autoPlay
                 loop
                 muted
                 playsInline
+                preload="auto"
                 aria-label="Thất Bại"
                 className="h-full w-full object-contain mix-blend-screen"
               />
@@ -2526,7 +2884,7 @@ export function BattleArena({
 }
 
 // ============================================================
-// Canvas 2D Renderer (1080 x 1920 logical coordinates)
+// Canvas 2D Renderer (DPR-aware full-bleed backdrop + isotropic 1080x1920 stage)
 // ============================================================
 function renderArena(
   canvas: HTMLCanvasElement | null,
@@ -2559,37 +2917,42 @@ function renderArena(
     activeTutorial: TutorialQueueItem | null;
     tutorialAnimTime: number;
   },
-  level: LevelDefinition
+  level: LevelDefinition,
+  viewport: ViewportMetrics
 ) {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+
+  const { cssW, cssH, dpr, scale, offsetX, offsetY } = viewport;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
 
   const isImmune = sim.gameplayTime < sim.immunityUntil;
   const isSlowed = sim.gameplayTime < sim.slowUntil;
   const isTelegraph =
     level.levelType === 'BOSS' && sim.bossAttackPhase === 'TELEGRAPH';
 
-  // Background gradient or custom background image
+  // Full-bleed edge-to-edge background (cover across any mobile aspect ratio)
   const customBg = getLoadedImage(level.levelType === 'BOSS' ? 'bgBoss' : 'bgNormal');
   if (customBg) {
     const imgRatio = customBg.width / Math.max(1, customBg.height);
-    const canvasRatio = REF_W / REF_H;
-    let drawW = REF_W;
-    let drawH = REF_H;
+    const screenRatio = cssW / Math.max(1, cssH);
+    let drawW = cssW;
+    let drawH = cssH;
     let drawX = 0;
     let drawY = 0;
-    if (imgRatio > canvasRatio) {
-      drawH = REF_H;
-      drawW = REF_H * imgRatio;
-      drawX = (REF_W - drawW) / 2;
+    if (imgRatio > screenRatio) {
+      drawH = cssH;
+      drawW = cssH * imgRatio;
+      drawX = (cssW - drawW) / 2;
     } else {
-      drawW = REF_W;
-      drawH = REF_W / Math.max(0.01, imgRatio);
-      drawY = (REF_H - drawH) / 2;
+      drawW = cssW;
+      drawH = cssW / Math.max(0.01, imgRatio);
+      drawY = (cssH - drawH) / 2;
     }
     ctx.drawImage(customBg, drawX, drawY, drawW, drawH);
-    const scrim = ctx.createLinearGradient(0, 0, 0, REF_H);
+    const scrim = ctx.createLinearGradient(0, 0, 0, cssH);
     if (level.levelType === 'BOSS') {
       scrim.addColorStop(0, 'rgba(18, 8, 16, 0.28)');
       scrim.addColorStop(0.5, 'rgba(10, 8, 10, 0.14)');
@@ -2600,21 +2963,26 @@ function renderArena(
       scrim.addColorStop(1, 'rgba(10, 8, 6, 0.16)');
     }
     ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, REF_W, REF_H);
+    ctx.fillRect(0, 0, cssW, cssH);
   } else {
-    const bg = ctx.createLinearGradient(0, 0, 0, REF_H);
+    const bg = ctx.createLinearGradient(0, 0, 0, cssH);
     bg.addColorStop(0, level.levelType === 'BOSS' ? '#161013' : '#111615');
     bg.addColorStop(0.65, '#171410');
     bg.addColorStop(1, '#100d0a');
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, REF_W, REF_H);
+    ctx.fillRect(0, 0, cssW, cssH);
   }
 
-  // Subtle slow frost tint
+  // Subtle slow frost tint across full screen
   if (isSlowed) {
     ctx.fillStyle = 'rgba(59, 130, 246, 0.05)';
-    ctx.fillRect(0, 0, REF_W, REF_H);
+    ctx.fillRect(0, 0, cssW, cssH);
   }
+
+  // Uniformly scaled 1080x1920 logical stage (no vertical/horizontal warp)
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+  ctx.scale(scale, scale);
 
   // Ambient drifting spirit motes (low opacity, unobtrusive atmosphere)
   for (const m of sim.ambientMotes) {
@@ -2923,14 +3291,6 @@ function renderArena(
       ctx.fill();
     }
 
-    // Enemy name label below (hidden once killed so death animation stays crisp)
-    if (enemy.state !== 'KILLED') {
-      ctx.fillStyle = 'rgba(244, 237, 226, 0.72)';
-      ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(edef.displayName, 0, drewAnimated ? 24 : 58);
-    }
-
     ctx.restore();
   }
 
@@ -2980,13 +3340,42 @@ function renderArena(
     ctx.restore();
   }
 
-  // Top & Bottom edge fog overlays (enemies emerge out of top mist; bottom mist curls at foot)
+  const safeScale = Math.max(0.01, scale);
+  const stageLeft = -offsetX / safeScale;
+  const stageTop = -offsetY / safeScale;
+  const stageW = cssW / safeScale;
+  const stageH = cssH / safeScale;
+
+  // Top & Bottom edge fog overlays (aspect-preserving cover so mist never stretches on wide/tall phones)
+  const drawCoverFog = (
+    img: HTMLImageElement,
+    driftX: number,
+    anchor: 'top' | 'bottom'
+  ) => {
+    const targetW = stageW + 48;
+    const targetH = stageH;
+    const imgRatio = img.width / Math.max(1, img.height);
+    const boxRatio = targetW / Math.max(1, targetH);
+    let drawW = targetW;
+    let drawH = targetH;
+    if (imgRatio > boxRatio) {
+      drawH = targetH;
+      drawW = targetH * imgRatio;
+    } else {
+      drawW = targetW;
+      drawH = targetW / Math.max(0.01, imgRatio);
+    }
+    const drawX = stageLeft - 24 + (targetW - drawW) / 2 + driftX;
+    const drawY = anchor === 'top' ? stageTop : stageTop + targetH - drawH;
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  };
+
   const fogTopImg = getLoadedImage('fogTop');
   if (fogTopImg) {
     ctx.save();
     ctx.globalAlpha = 0.88 + Math.sin(sim.gameplayTime * 0.65) * 0.1;
     const driftX = Math.sin(sim.gameplayTime * 0.35) * 14;
-    ctx.drawImage(fogTopImg, driftX - 18, 0, REF_W + 36, REF_H);
+    drawCoverFog(fogTopImg, driftX, 'top');
     ctx.restore();
   }
 
@@ -3003,7 +3392,7 @@ function renderArena(
     }
     ctx.globalAlpha = 0.8 + Math.sin(sim.gameplayTime * 0.55 + 1.2) * 0.12;
     const driftX = Math.cos(sim.gameplayTime * 0.3) * 16;
-    ctx.drawImage(fogBottomImg, driftX - 20, 0, REF_W + 40, REF_H);
+    drawCoverFog(fogBottomImg, driftX, 'bottom');
     ctx.restore();
   }
 
@@ -3016,12 +3405,12 @@ function renderArena(
       REF_W * 0.38,
       REF_W / 2,
       REF_H / 2,
-      REF_H * 0.65
+      Math.max(REF_H, stageH) * 0.65
     );
     edgeGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
     edgeGrad.addColorStop(1, `rgba(220, 38, 38, ${vt})`);
     ctx.fillStyle = edgeGrad;
-    ctx.fillRect(0, 0, REF_W, REF_H);
+    ctx.fillRect(stageLeft, stageTop, stageW, stageH);
   }
 
   // Floating combat banners (clean typography)
@@ -3056,7 +3445,7 @@ function renderArena(
       ctx.save();
       ctx.fillStyle = 'rgba(8, 6, 4, 0.66)';
       ctx.beginPath();
-      ctx.rect(0, 0, REF_W, REF_H);
+      ctx.rect(stageLeft, stageTop, stageW, stageH);
       for (const se of spotEnemies) {
         const spec = getEnemySheetSpec(se.enemyId);
         const spotY = spec ? se.y + spec.bodyCenterOffsetY - 32 : se.y - 42;
@@ -3204,6 +3593,9 @@ function renderArena(
   if (sim.currentStroke.length > 1) {
     drawStrokeSet(ctx, [sim.currentStroke], '#f5e1a4', 0.96);
   }
+
+  // Exit isotropic 1080x1920 stage transform back to full-bleed CSS pixels
+  ctx.restore();
 }
 
 function drawStrokeSet(

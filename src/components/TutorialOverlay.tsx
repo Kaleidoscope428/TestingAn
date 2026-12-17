@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Hand } from 'lucide-react';
 import type {
   TutorialDialogueLine,
@@ -13,6 +14,8 @@ export function CharacterPortrait({
   speaker: TutorialSpeaker;
   size?: number;
 }) {
+  const [imgErr, setImgErr] = useState(false);
+
   if (speaker === 'Lạc Vũ') {
     return (
       <svg
@@ -82,19 +85,26 @@ export function CharacterPortrait({
     );
   }
 
-  // Default: Lạc Ông V2 illustrated portrait
+  // Default: Lạc Ông V2 illustrated portrait with crisp fallback
   return (
     <div
       style={{ width: size, height: size }}
       className="shrink-0 overflow-hidden rounded-xl border border-[#f0c975]/70 bg-radial from-[#382714] to-[#17110a] shadow-[0_0_14px_rgba(240,201,117,0.28)] flex items-end justify-center"
       aria-hidden="true"
     >
-      <img
-        src={LAC_ONG_UI.portrait}
-        alt="Lạc Ông"
-        draggable={false}
-        className="h-full w-full object-contain scale-110 select-none"
-      />
+      {!imgErr ? (
+        <img
+          src={LAC_ONG_UI.portrait}
+          alt="Lạc Ông"
+          draggable={false}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImgErr(true)}
+          className="h-full w-full object-contain scale-110 select-none"
+        />
+      ) : (
+        <span className="mb-1.5 font-display text-sm font-bold text-[#f3cf7a]">LÔ</span>
+      )}
     </div>
   );
 }
@@ -114,6 +124,8 @@ interface TutorialOverlayProps {
   tutorial: TutorialStepEntry;
   overrideText?: string;
   practiceError?: string | null;
+  bossQteTopPx?: number;
+  bossTopPx?: number;
   onConfirm: () => void;
 }
 
@@ -121,8 +133,15 @@ export function TutorialOverlay({
   tutorial,
   overrideText,
   practiceError,
+  bossQteTopPx,
+  bossTopPx,
   onConfirm,
 }: TutorialOverlayProps) {
+  const [portraitErr, setPortraitErr] = useState(false);
+  const [dialogueErr, setDialogueErr] = useState(false);
+  const [nameErr, setNameErr] = useState(false);
+  const [nextErr, setNextErr] = useState(false);
+
   const isPractice = Boolean(tutorial.requiresPractice);
   const region = tutorial.targetRegion;
 
@@ -141,12 +160,12 @@ export function TutorialOverlay({
       : region === 'boss-qte' || region === 'boss-top'
       ? 'items-end justify-center pb-14'
       : isPractice
-      ? 'items-end justify-center pb-[68px]'
-      : 'items-end justify-center pb-10';
+      ? 'items-end justify-center pb-[64px]'
+      : 'items-end justify-center pb-8';
 
   return (
     <div
-      className={`absolute inset-0 z-30 flex flex-col p-3.5 ${cardPositionClass} ${
+      className={`absolute inset-0 z-30 flex flex-col p-3 ${cardPositionClass} ${
         isPractice ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
     >
@@ -156,16 +175,16 @@ export function TutorialOverlay({
       )}
 
       {region === 'spirit-bar' && (
-        <div className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 h-[196px] w-[50px] rounded-2xl border-2 border-[#38d9c0] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(56,217,192,0.75)]">
-          <div className="absolute left-full ml-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg border border-[#38d9c0]/65 bg-[#0e221f]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#5eead4] whitespace-nowrap shadow-lg">
+        <div className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 h-[168px] sm:h-[196px] w-[46px] rounded-2xl border-2 border-[#38d9c0] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(56,217,192,0.75)]">
+          <div className="absolute left-full ml-2 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg border border-[#38d9c0]/65 bg-[#0e221f]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#5eead4] whitespace-nowrap shadow-lg">
             <span>← LINH LỰC 100/100</span>
           </div>
         </div>
       )}
 
       {region === 'tukhi-bar' && (
-        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-[196px] w-[52px] rounded-2xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(243,207,122,0.75)]">
-          <div className="absolute right-full mr-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg border border-[#f3cf7a]/65 bg-[#24190c]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#fde68a] whitespace-nowrap shadow-lg">
+        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-[168px] sm:h-[196px] w-[48px] rounded-2xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(243,207,122,0.75)]">
+          <div className="absolute right-full mr-2 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg border border-[#f3cf7a]/65 bg-[#24190c]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#fde68a] whitespace-nowrap shadow-lg">
             <span>TỤ KHÍ 10/100 →</span>
           </div>
         </div>
@@ -181,20 +200,26 @@ export function TutorialOverlay({
       )}
 
       {region === 'boss-qte' && (
-        <div className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 h-[168px] w-[236px] rounded-3xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_28px_rgba(243,207,122,0.65)]" />
+        <div
+          style={{ top: `${Math.max(48, (bossQteTopPx ?? 72) - 18)}px` }}
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 h-[168px] w-[236px] rounded-3xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_28px_rgba(243,207,122,0.65)]"
+        />
       )}
 
       {region === 'boss-top' && (
-        <div className="pointer-events-none absolute top-[46px] left-1/2 -translate-x-1/2 h-[142px] w-[270px] rounded-3xl border-2 border-[#f87171]/80 shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_26px_rgba(239,68,68,0.55)]" />
+        <div
+          style={{ top: `${bossTopPx ?? 46}px` }}
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 h-[142px] w-[270px] rounded-3xl border-2 border-[#f87171]/80 shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_26px_rgba(239,68,68,0.55)]"
+        />
       )}
 
       {/* Dramatic Boss Title Card for TUT14 */}
       {tutorial.headline && (
-        <div className="relative z-10 mb-auto mt-10 w-full max-w-[356px] self-center rounded-2xl border border-[#f87171]/60 bg-gradient-to-b from-[#2b100e]/94 to-[#160a09]/96 px-4 py-3 text-center shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
+        <div className="relative z-10 mb-auto mt-8 w-full max-w-[min(92vw,356px)] self-center rounded-2xl border border-[#f87171]/60 bg-gradient-to-b from-[#2b100e]/94 to-[#160a09]/96 px-4 py-2.5 text-center shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#fca5a5]">
             Đại Yêu Xuất Thế
           </p>
-          <h2 className="mt-0.5 font-display text-3xl font-bold tracking-wide text-[#faf0dc]">
+          <h2 className="mt-0.5 font-display text-2xl sm:text-3xl font-bold tracking-wide text-[#faf0dc]">
             {tutorial.headline}
           </h2>
           {tutorial.subheadline && (
@@ -213,51 +238,72 @@ export function TutorialOverlay({
 
       {/* HoMach-Lac-Ong-V2 Parchment Dialogue Box */}
       <div
-        className={`relative z-10 w-full max-w-[362px] self-center ${
-          showLacOngHero && !isPractice ? 'mt-20' : showLacOngHero ? 'mt-12' : ''
+        className={`relative z-10 w-full max-w-[min(94vw,362px)] self-center ${
+          showLacOngHero && !isPractice ? 'mt-16' : showLacOngHero ? 'mt-10' : ''
         } ${isPractice ? 'pointer-events-none' : 'pointer-events-auto'}`}
       >
         {/* Floating Lạc Ông Portrait above Nameplate */}
-        {showLacOngHero && (
+        {showLacOngHero && !portraitErr && (
           <img
             src={LAC_ONG_UI.portrait}
             alt="Lạc Ông"
             draggable={false}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setPortraitErr(true)}
             className={`pointer-events-none absolute select-none drop-shadow-[0_10px_18px_rgba(0,0,0,0.72)] ${
               isPractice
-                ? '-top-[74px] left-5 h-[84px] w-[84px]'
-                : '-top-[98px] left-4 h-[108px] w-[108px]'
+                ? '-top-[68px] left-4 h-[76px] w-[76px]'
+                : '-top-[88px] left-3.5 h-[96px] w-[96px] sm:-top-[96px] sm:h-[106px] sm:w-[106px]'
             } object-contain`}
           />
         )}
 
         {/* Parchment Frame */}
-        <div className="relative overflow-visible rounded-2xl shadow-[0_18px_42px_rgba(0,0,0,0.82)]">
+        <div
+          className={`relative overflow-visible rounded-2xl shadow-[0_18px_42px_rgba(0,0,0,0.82)] ${
+            dialogueErr ? 'border-2 border-[#d4a24c] bg-[#f4e4c1]' : ''
+          }`}
+        >
           {/* Stretched official parchment box */}
-          <img
-            src={LAC_ONG_UI.dialogue}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full rounded-2xl object-fill select-none"
-          />
-
-          {/* Official Teal & Gold Nameplate */}
-          <div className="relative -top-4 left-4 inline-flex h-[38px] w-[134px] items-center justify-center">
+          {!dialogueErr && (
             <img
-              src={LAC_ONG_UI.name}
+              src={LAC_ONG_UI.dialogue}
               alt=""
               aria-hidden="true"
               draggable={false}
-              className="pointer-events-none absolute inset-0 h-full w-full object-fill select-none"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setDialogueErr(true)}
+              className="pointer-events-none absolute inset-0 h-full w-full rounded-2xl object-fill select-none"
             />
+          )}
+
+          {/* Official Teal & Gold Nameplate */}
+          <div
+            className={`relative -top-4 left-4 inline-flex h-[36px] w-[130px] items-center justify-center ${
+              nameErr ? 'rounded-xl border border-[#f0c975] bg-[#0f4c43]' : ''
+            }`}
+          >
+            {!nameErr && (
+              <img
+                src={LAC_ONG_UI.name}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() => setNameErr(true)}
+                className="pointer-events-none absolute inset-0 h-full w-full object-fill select-none"
+              />
+            )}
             <span className="relative z-10 font-display text-base font-bold tracking-wide text-[#ffdf92] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
               {primarySpeaker}
             </span>
           </div>
 
           {/* Card Content over Parchment */}
-          <div className="relative z-10 -mt-2 px-5 pb-4 pt-0.5 text-[#382118]">
+          <div className="relative z-10 -mt-2 max-h-[46dvh] overflow-y-auto no-scrollbar px-4 sm:px-5 pb-3.5 pt-0.5 text-[#382118]">
             {tutorial.badgeLabel && (
               <div className="mb-1.5 flex items-center gap-1.5 border-b border-[#8a5e2b]/25 pb-1">
                 <DuoIcon name="huong-dan" className="h-3.5 w-3.5" />
@@ -267,11 +313,11 @@ export function TutorialOverlay({
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {lines.map((line, idx) => (
                 <div key={idx} className="flex items-start gap-2.5">
                   {(!showLacOngHero || idx > 0) && line.speaker !== primarySpeaker && (
-                    <CharacterPortrait speaker={line.speaker} size={38} />
+                    <CharacterPortrait speaker={line.speaker} size={36} />
                   )}
                   <div className="min-w-0 flex-1">
                     {(idx > 0 || !showLacOngHero) && line.speaker !== primarySpeaker && (
@@ -284,7 +330,7 @@ export function TutorialOverlay({
                         {line.speaker}
                       </p>
                     )}
-                    <p className="text-[13px] font-semibold leading-snug text-[#382118]">
+                    <p className="text-[12.5px] sm:text-[13px] font-semibold leading-snug text-[#382118]">
                       {line.text}
                     </p>
                   </div>
@@ -309,14 +355,14 @@ export function TutorialOverlay({
                 <span>Vẽ trực tiếp lên màn hình để tiếp tục</span>
               </div>
             ) : (
-              <div className="mt-3 flex items-center justify-end">
+              <div className="mt-2.5 flex items-center justify-end">
                 <button
                   type="button"
                   onClick={onConfirm}
-                  className="game-btn-gold inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl px-4 py-1.5 text-xs font-extrabold cursor-pointer shadow-md"
+                  className="game-btn-gold inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-1.5 text-xs font-extrabold cursor-pointer shadow-md"
                 >
                   <span>{tutorial.confirmLabel || 'Tiếp tục'}</span>
-                  {tutorial.confirmLabel === 'Đã hiểu' ? (
+                  {tutorial.confirmLabel === 'Đã hiểu' || nextErr ? (
                     <DuoIcon name="xac-nhan" className="h-4 w-4" />
                   ) : (
                     <img
@@ -324,6 +370,9 @@ export function TutorialOverlay({
                       alt=""
                       aria-hidden="true"
                       draggable={false}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={() => setNextErr(true)}
                       className="h-3.5 w-5 object-contain animate-pulse"
                     />
                   )}

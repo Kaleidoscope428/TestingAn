@@ -1,3 +1,5 @@
+import { resolvePublicUrl } from './assetStore';
+
 export type BossAction =
   | 'idle'
   | 'summon'
@@ -63,11 +65,29 @@ export interface BossRenderOptions {
   portalY?: number;
 }
 
-const BOSS_BASE_URL = '/assets/final/boss/';
+const BOSS_BASE_URL = resolvePublicUrl('/assets/final/boss/');
 
 let atlasData: BossAtlasData | null = null;
 let loadPromise: Promise<void> | null = null;
 const pageImages = new Map<string, HTMLImageElement>();
+
+function loadAtlasPage(pg: string): Promise<void> {
+  const existing = pageImages.get(pg);
+  if (existing && existing.complete && existing.naturalWidth > 0) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve();
+    img.onerror = () => {
+      pageImages.delete(pg);
+      resolve();
+    };
+    img.src = `${BOSS_BASE_URL}${pg}`;
+    pageImages.set(pg, img);
+  });
+}
 
 export function preloadBossAssets(): Promise<void> {
   if (loadPromise) return loadPromise;
@@ -75,46 +95,35 @@ export function preloadBossAssets(): Promise<void> {
   loadPromise = (async () => {
     try {
       const res = await fetch(`${BOSS_BASE_URL}animations.json`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        loadPromise = null;
+        return;
+      }
       const data = (await res.json()) as BossAtlasData;
       atlasData = data;
 
-      const priorityOrder = [
-        'idle',
-        'summon_open',
-        'portal_open',
-        'summon_hold',
-        'portal_hold',
-        'summon_close',
-        'portal_close',
-        'hurt',
-      ];
-      const uniquePages = new Set<string>();
-      for (const key of priorityOrder) {
+      const coreKeys = ['idle', 'summon_open', 'portal_open', 'hurt'];
+      const corePages = new Set<string>();
+      for (const key of coreKeys) {
         for (const pg of data.clips[key]?.pages ?? []) {
-          uniquePages.add(pg);
-        }
-      }
-      for (const clip of Object.values(data.clips)) {
-        for (const pg of clip.pages) {
-          uniquePages.add(pg);
+          corePages.add(pg);
         }
       }
 
-      await Promise.all(
-        Array.from(uniquePages).map(
-          (pg) =>
-            new Promise<void>((resolve) => {
-              const img = new Image();
-              img.onload = () => resolve();
-              img.onerror = () => resolve();
-              img.src = `${BOSS_BASE_URL}${pg}`;
-              pageImages.set(pg, img);
-            })
-        )
-      );
+      // Load essential idle & summon pages first so Android WebView renders Boss immediately
+      await Promise.all(Array.from(corePages).map((pg) => loadAtlasPage(pg)));
+
+      const remainingPages: string[] = [];
+      for (const clip of Object.values(data.clips)) {
+        for (const pg of clip.pages) {
+          if (!corePages.has(pg) && !remainingPages.includes(pg)) {
+            remainingPages.push(pg);
+          }
+        }
+      }
+      await Promise.all(remainingPages.map((pg) => loadAtlasPage(pg)));
     } catch {
-      // Fallback to static/procedural boss rendering if fetch fails
+      loadPromise = null;
     }
   })();
 

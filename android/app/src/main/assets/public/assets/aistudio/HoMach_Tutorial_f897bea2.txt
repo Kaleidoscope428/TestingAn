@@ -1,0 +1,349 @@
+HỆ THỐNG HƯỚNG DẪN NGƯỜI CHƠI – TUTORIAL
+
+================================================================
+1. Tổng quan
+================================================================
+
+Hệ thống hướng dẫn trong Hộ Mạch được thiết kế theo hình thức hướng dẫn trực tiếp trong quá trình chơi (Interactive Tutorial). Thay vì cung cấp toàn bộ quy tắc ngay từ đầu, game sẽ giới thiệu từng cơ chế tại thời điểm người chơi cần sử dụng.
+
+Lạc Ông đóng vai trò hướng dẫn chính, giải thích cách thi triển pháp thuật, bảo vệ Trống Đồng và sử dụng pháp khí. Lạc Vũ đóng vai trò hỗ trợ, đưa ra những cảnh báo nhanh trong quá trình chiến đấu.
+
+Hệ thống hướng dẫn được chia thành ba giai đoạn chính:
+- Hướng dẫn cơ bản khi người chơi lần đầu tham gia chiến đấu.
+- Hướng dẫn theo tình huống khi mở khóa hoặc tiếp cận cơ chế mới.
+- Hướng dẫn chiến đấu khi lần đầu đối diện với Boss.
+
+================================================================
+2. Hướng dẫn màn đầu tiên – Đường Ven Làng
+================================================================
+
+----------------------------------------------------------------
+2.1. Giới thiệu nhiệm vụ
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Người chơi lần đầu bước vào màn 1-1.
+
+Sau khi hoàn thành đoạn giới thiệu ngắn về sự xâm nhập của tà khí, người chơi được đưa vào giao diện chiến đấu. Lam đứng phía dưới vòng linh trận, trong khi yêu quái sẽ xuất hiện từ phía trên màn hình.
+
+Lạc Ông:
+"Lam, tà khí đang tiến về làng. Con phải bảo vệ vòng linh trận, không để yêu quái làm tổn hại đến Trống Đồng."
+
+Button: "Tiếp tục"
+
+Cách hoạt động:
+Game tạm dừng lịch xuất hiện yêu quái cho đến khi người chơi xác nhận đã đọc hướng dẫn.
+
+----------------------------------------------------------------
+2.2. Hướng dẫn vẽ ký tự
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Ma Da đầu tiên xuất hiện.
+
+Game làm nổi bật ký tự trên đầu yêu quái, đồng thời hiển thị nét vẽ mẫu để người chơi thực hiện theo.
+
+Lạc Ông:
+"Hãy quan sát ký tự trên yêu quái và vẽ lại trên màn hình để thi triển pháp thuật."
+
+Yêu cầu hoàn thành:
+Người chơi phải vẽ đúng ký tự của yêu quái đầu tiên mới có thể tiếp tục.
+
+Nếu người chơi vẽ sai, nét vẽ tan biến và game hiển thị thông báo: "Ký tự chưa chính xác. Hãy thử lại!"
+
+Trong bước hướng dẫn này, yêu quái tạm dừng di chuyển để người chơi có đủ thời gian làm quen.
+
+----------------------------------------------------------------
+2.3. Hướng dẫn thanh Linh Lực
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Sau khi tiêu diệt yêu quái đầu tiên.
+
+[Hiển thị thanh] LINH LỰC 100/100
+
+Lạc Ông:
+"Linh Lực là sức mạnh bảo vệ Trống Đồng. Mỗi yêu quái vượt đến vòng linh trận sẽ làm hao tổn Linh Lực. Khi Linh Lực cạn kiệt, con sẽ thất bại."
+
+Nội dung cần truyền đạt:
+- Linh Lực bắt đầu ở mức tối đa.
+- Yêu quái chạm vòng linh trận sẽ gây thiệt hại rồi tan biến.
+- Vẽ sai ký tự không trực tiếp làm mất Linh Lực.
+- Linh Lực không tự hồi phục trong trận đấu.
+
+----------------------------------------------------------------
+2.4. Hướng dẫn tiêu diệt nhiều yêu quái đồng thời
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Hai Ma Da mang cùng ký tự xuất hiện lần đầu tiên, dự kiến tại giây 11–12 theo lịch sinh quái hiện tại.
+
+Lạc Ông:
+"Một lần thi triển pháp thuật có thể tiêu diệt nhiều yêu quái mang cùng ký tự. Hãy chọn thời điểm thích hợp để tăng hiệu quả chiến đấu!"
+
+Game hướng dẫn người chơi chờ hai yêu quái cùng xuất hiện rồi thực hiện một lần vẽ. Sau khi hoàn thành, hiệu ứng Double Kill xuất hiện cùng phần thưởng bổ sung.
+
+Người chơi từ đó hiểu rằng tiêu diệt yêu quái ngay lập tức không phải lúc nào cũng là lựa chọn tối ưu. Việc chờ đợi có thể mang lại nhiều điểm và Linh Đồng hơn, nhưng cũng làm tăng nguy cơ mất Linh Lực.
+
+================================================================
+3. Hướng dẫn các cơ chế mới trong trận đấu
+================================================================
+
+----------------------------------------------------------------
+3.1. Hướng dẫn thanh Tụ Khí
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Lần đầu người chơi tích được Tụ Khí từ một lần vẽ hợp lệ.
+
+[Hiển thị thanh] TỤ KHÍ 10/100
+
+Lạc Ông:
+"Mỗi lần thi triển pháp thuật thành công, con sẽ tích lũy Tụ Khí. Khi Tụ Khí đầy, con có thể sử dụng pháp khí hỗ trợ chiến đấu."
+
+----------------------------------------------------------------
+3.2. Hướng dẫn sử dụng vật phẩm khi Tụ Khí đầy
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Thanh Tụ Khí lần đầu đạt 100/100.
+
+Đây là hướng dẫn theo tình huống thực tế, không xuất hiện ngay từ đầu màn chơi.
+
+Lạc Ông:
+"Tụ Khí đã đầy! Pháp khí của con đã sẵn sàng. Hãy nhấn vào Hộ Mệnh Phù để bảo vệ Trống Đồng khỏi mọi thiệt hại trong 5 giây."
+
+Button: "Đã hiểu"
+
+Trình tự hiển thị:
+
+| Bước | Hoạt động |
+|------|-----------|
+| 1 | Thanh Tụ Khí đạt 100/100 |
+| 2 | Thanh Tụ Khí phát sáng, phát âm thanh báo hiệu |
+| 3 | Nút vật phẩm chuyển sang trạng thái sẵn sàng |
+| 4 | Game tạm dừng và làm tối các khu vực không liên quan |
+| 5 | Làm nổi bật nút vật phẩm |
+| 6 | Hiển thị lời giải thích công dụng của vật phẩm đang trang bị |
+| 7 | Người chơi xác nhận đã hiểu |
+| 8 | Game tiếp tục, người chơi tự lựa chọn thời điểm sử dụng |
+
+Không bắt buộc người chơi sử dụng vật phẩm ngay sau khi đọc hướng dẫn, bởi việc lựa chọn thời điểm kích hoạt là một phần của chiến thuật.
+
+Sau lần hướng dẫn đầu tiên, mỗi khi Tụ Khí đầy, game chỉ phát âm thanh, làm sáng nút vật phẩm và hiển thị thông báo ngắn:
+"Tụ Khí đã đầy – Pháp khí sẵn sàng!"
+
+----------------------------------------------------------------
+3.3. Hướng dẫn trạng thái vật phẩm
+----------------------------------------------------------------
+
+| Trạng thái | Mô tả |
+|------------|-------|
+| Chưa đủ Tụ Khí | Chưa thể sử dụng |
+| Sẵn sàng | Nhấn để kích hoạt |
+| Đang hồi chiêu | Chờ hồi chiêu |
+
+Sau lần đầu sử dụng vật phẩm, game hiển thị lời nhắc:
+"Pháp khí cần thời gian hồi phục trước khi có thể sử dụng lại. Hãy tiếp tục tích lũy Tụ Khí."
+
+Vật phẩm chỉ có thể sử dụng khi Tụ Khí đầy, đã hết thời gian hồi chiêu và còn lượt sử dụng trong màn.
+
+----------------------------------------------------------------
+3.4. Hướng dẫn yêu quái di chuyển nhanh
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Ma Trơi xuất hiện lần đầu tiên.
+
+Lời thoại Lạc Ông:
+"Cẩn thận! Ma Trơi di chuyển nhanh hơn những yêu quái thông thường. Hãy ưu tiên tiêu diệt chúng trước khi chúng tiếp cận vòng linh trận."
+
+Game làm nổi bật Ma Trơi và ký tự trên đầu nó. Sau khi người chơi xác nhận, yêu quái tiếp tục di chuyển.
+
+----------------------------------------------------------------
+3.5. Hướng dẫn yêu quái nhiều ký tự
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Mộc Tinh xuất hiện lần đầu tiên.
+
+Lạc Ông:
+"Những yêu quái mạnh hơn mang nhiều ký tự trên cơ thể. Con phải xóa hết tất cả ký tự mới có thể tiêu diệt chúng. Không cần vẽ theo thứ tự."
+
+Người chơi thực hiện lần lượt hai ký tự trên Mộc Tinh để hoàn thành hướng dẫn.
+
+================================================================
+4. Hướng dẫn chiến đấu Boss lần đầu
+================================================================
+
+Áp dụng lần đầu tại màn 1-6: Gốc Cổ Thụ – Xương Cuồng.
+
+----------------------------------------------------------------
+4.1. Giới thiệu Boss
+----------------------------------------------------------------
+
+Trước khi bắt đầu trận đấu, game trình chiếu đoạn xuất hiện của Xương Cuồng. Tên Boss và danh hiệu được hiển thị trên màn hình.
+
+XƯƠNG CUỒNG
+Mộc quỷ ngàn năm
+
+Lạc Ông:
+"Đây không phải yêu quái thông thường. Xương Cuồng có sức mạnh vượt xa những kẻ con từng đối mặt. Muốn phong ấn nó, con phải hoàn thành từng chuỗi ký tự theo đúng trình tự."
+
+----------------------------------------------------------------
+4.2. Hướng dẫn tiêu diệt quái bảo vệ Boss
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Bắt đầu giai đoạn chiến đấu đầu tiên.
+
+Lời thoại Lạc Ông:
+"Xương Cuồng đang triệu hồi yêu quái để bảo vệ bản thân. Hãy xử lý chúng trước khi phá giải phong ấn của nó."
+
+Trong giai đoạn này, Boss chưa trực tiếp gây thiệt hại lên Trống Đồng. Người chơi xử lý đợt yêu quái mở đầu để mở khóa chuỗi ký tự Boss.
+
+----------------------------------------------------------------
+4.3. Hướng dẫn chuỗi ký tự Boss
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Chuỗi ký tự Boss được mở khóa lần đầu tiên.
+
+Lời thoại Lạc Ông:
+"Khác với yêu quái thông thường, chuỗi ký tự của Đại yêu phải được giải từ trái sang phải. Hãy tập trung vào ký tự đang phát sáng."
+
+Quy tắc cần truyền đạt:
+- Boss không có thanh máu.
+- Người chơi phải giải đúng thứ tự ký tự.
+- Vẽ sai thứ tự không làm mất tiến trình đã hoàn thành.
+- Một ký tự vẫn có thể tác động đồng thời lên quái thường và tiến trình Boss nếu phù hợp.
+- Hoàn thành toàn bộ chuỗi để kết thúc giai đoạn chiến đấu.
+
+----------------------------------------------------------------
+4.4. Hướng dẫn cảnh báo và ngắt đòn tấn công
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Boss chuẩn bị tung đòn tấn công trực tiếp lần đầu tiên.
+
+Lạc Vũ:
+"Cẩn thận! Đại yêu sắp tấn công!"
+
+Lạc Ông:
+"Hãy giải nhanh hai ký tự tiếp theo trong chuỗi phong ấn để ngắt đòn tấn công. Con cũng có thể sử dụng Hộ Mệnh Phù nếu pháp khí đã sẵn sàng."
+
+| Thông số | Giai đoạn 1 | Giai đoạn 2 |
+|----------|-------------|-------------|
+| Thời gian cảnh báo | 2 giây | 1,5 giây |
+| Số ký tự cần giải để ngắt đòn | 2 | 2 |
+| Linh Lực bị mất nếu trúng đòn | 12 | 18 |
+| Khoảng cách giữa các đòn | 12 giây | 10 giây |
+
+Khi hướng dẫn xuất hiện lần đầu, bộ đếm tấn công của Boss được tạm dừng. Sau khi người chơi xác nhận đã hiểu, thời gian cảnh báo mới tiếp tục.
+
+Nếu ngắt đòn thành công, game hiển thị "PHÁ ĐÒN THÀNH CÔNG!", kết hợp hiệu ứng pháp thuật và âm thanh phản công.
+
+Nếu thất bại, Boss gây thiệt hại tương ứng và trận đấu tiếp tục.
+
+----------------------------------------------------------------
+4.5. Hướng dẫn chuyển giai đoạn Boss
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Hoàn thành chuỗi phong ấn giai đoạn 1.
+
+Lời thoại Lạc Ông:
+"Lớp phong ấn đầu tiên đã bị phá giải. Nhưng hãy cẩn thận, Xương Cuồng đang trở nên hung dữ hơn!"
+
+Boss chuyển sang giai đoạn 2 với chuỗi ký tự dài hơn, tần suất tấn công cao hơn và số lượng quái triệu hồi nhiều hơn.
+
+Game sử dụng khoảng chuyển cảnh 3 giây để người chơi nhận biết sự thay đổi.
+
+----------------------------------------------------------------
+4.6. Cảnh báo không thể hồi sinh trong màn Boss
+----------------------------------------------------------------
+
+Thông tin này cần xuất hiện ngay tại giao diện chuẩn bị trước khi vào màn Boss, thay vì đợi đến khi người chơi thất bại.
+
+Lưu ý trước khi chiến đấu:
+"Hồi Mạch Ngọc không có hiệu lực khi đối đầu với Đại yêu. Nếu Linh Lực cạn kiệt, trận chiến sẽ kết thúc. Hãy khôi phục các điểm Long Mạch để nhận thêm lợi thế trước trận chiến."
+
+================================================================
+5. Hướng dẫn các chức năng ngoài chiến đấu
+================================================================
+
+----------------------------------------------------------------
+5.1. Minigame Nối Mạch
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Người chơi lần đầu chiến thắng màn thường.
+
+Lời thoại Lạc Ông:
+"Yêu quái đã bị đẩy lùi, nhưng Long Mạch nơi đây vẫn chưa được khôi phục. Hãy nối lại những dòng linh khí để vùng đất trở về trạng thái cân bằng."
+
+Người chơi được giải thích rằng khôi phục Long Mạch giúp nhận thêm Linh Đồng, tạo điểm lưu tiến trình và nhận lợi thế khi đối đầu với Boss.
+
+----------------------------------------------------------------
+5.2. Hướng dẫn cửa hàng pháp khí
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Lần đầu truy cập cửa hàng.
+
+Lời thoại Mộc Lan:
+"Hãy sử dụng Linh Đồng thu thập được trong hành trình để sở hữu những pháp khí mới. Mỗi pháp khí mang một công dụng riêng, hãy lựa chọn loại phù hợp với cách chiến đấu của mình."
+
+----------------------------------------------------------------
+5.3. Hướng dẫn hồi sinh
+----------------------------------------------------------------
+
+Điều kiện kích hoạt: Lần đầu Linh Lực bằng 0 trong màn thường và người chơi sở hữu Hồi Mạch Ngọc.
+
+Thông báo:
+"Linh Lực đã cạn kiệt! Sử dụng Hồi Mạch Ngọc để khôi phục 40% Linh Lực và tiếp tục chiến đấu?"
+
+Người chơi có thể lựa chọn hồi sinh hoặc chấp nhận thất bại. Mỗi màn thường chỉ được hồi sinh một lần.
+
+================================================================
+6. Bảng tổng hợp điều kiện kích hoạt hướng dẫn
+================================================================
+
+| ID | Nội dung hướng dẫn | Điều kiện xuất hiện | Tạm dừng game |
+|----|--------------------|---------------------|---------------|
+| TUT01 | Giới thiệu nhiệm vụ | Vào màn đầu tiên | Có |
+| TUT02 | Vẽ ký tự | Gặp Ma Da đầu tiên | Có |
+| TUT03 | Thanh Linh Lực | Tiêu diệt quái đầu tiên | Có |
+| TUT04 | Tiêu diệt đồng thời | Gặp hai quái cùng ký tự | Có |
+| TUT05 | Tích lũy Tụ Khí | Lần đầu nhận Tụ Khí | Có |
+| TUT06 | Kích hoạt vật phẩm | Lần đầu Tụ Khí đầy | Có |
+| TUT07 | Hồi chiêu vật phẩm | Lần đầu sử dụng vật phẩm | Không |
+| TUT08 | Quái tốc độ cao | Lần đầu gặp Ma Trơi | Có |
+| TUT09 | Quái nhiều ký tự | Lần đầu gặp Mộc Tinh | Có |
+| TUT10 | Nối Mạch | Thắng màn thường đầu tiên | Có |
+| TUT11 | Cửa hàng | Lần đầu vào cửa hàng | Không |
+| TUT12 | Hồi sinh | Linh Lực bằng 0 và có ngọc | Có |
+| TUT13 | Cảnh báo không hồi sinh | Chuẩn bị vào Boss | Không |
+| TUT14 | Giới thiệu Boss | Lần đầu gặp Boss | Có |
+| TUT15 | Quái bảo vệ Boss | Bắt đầu trận Boss | Có |
+| TUT16 | Chuỗi ký tự Boss | Lần đầu mở chuỗi | Có |
+| TUT17 | Ngắt đòn Boss | Lần đầu Boss cảnh báo | Có |
+| TUT18 | Chuyển giai đoạn Boss | Hoàn thành giai đoạn 1 | Có |
+
+================================================================
+7. Quy chuẩn thiết kế UI/UX hướng dẫn
+================================================================
+
+Hệ thống hướng dẫn cần đồng nhất với bộ nhận diện Hộ Mạch, sử dụng khung thoại mang họa tiết Đông Sơn, màu đồng vàng, nâu trầm và xanh ngọc.
+
+| Thành phần | Quy chuẩn |
+|------------|-----------|
+| Khung hội thoại | Có chân dung nhân vật hướng dẫn |
+| Nội dung | Ngắn gọn, tối đa 2–3 câu mỗi thông báo |
+| Lớp phủ nền | Làm tối khoảng 60–70% |
+| Vùng được hướng dẫn | Giữ nguyên độ sáng, có viền phát sáng |
+| Chỉ dẫn thao tác | Bàn tay, mũi tên hoặc nét vẽ mẫu |
+| Nút xác nhận | Tiếp tục, Đã hiểu |
+| Hướng dẫn thực hành | Yêu cầu thực hiện đúng thao tác |
+| Thông báo nhanh | Tự biến mất sau 2–3 giây |
+| Âm thanh | Nhẹ nhàng, phân biệt với cảnh báo nguy hiểm |
+
+================================================================
+8. Quy tắc vận hành hệ thống Tutorial
+================================================================
+
+Để hướng dẫn không gây khó chịu hoặc làm gián đoạn trải nghiệm của người chơi:
+
+- Mỗi hướng dẫn đầy đủ chỉ xuất hiện một lần và được lưu vào dữ liệu người chơi.
+- Khi chơi lại màn, không tự động hiển thị lại những hướng dẫn đã hoàn thành.
+- Khi nhiều điều kiện hướng dẫn xuất hiện đồng thời, các thông báo được đưa vào hàng đợi và hiển thị lần lượt.
+- Khi game tạm dừng để hướng dẫn, đồng hồ sinh quái, di chuyển, tấn công Boss và hồi chiêu đều phải dừng.
+- Các hướng dẫn yêu cầu thực hành phải cho phép người chơi thực hiện thao tác cần thiết, dù những hoạt động chiến đấu khác đang tạm dừng.
+- Người chơi có thể xem lại hướng dẫn trong mục Cài đặt hoặc Hướng dẫn chơi.
+- Những yêu quái và vật phẩm mới trong các chương sau tiếp tục được giới thiệu theo cơ chế tương tự.

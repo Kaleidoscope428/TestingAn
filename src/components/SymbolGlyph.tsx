@@ -35,6 +35,10 @@ export function SymbolGlyph({
   const imgSlot = `sym_${symbolId}` as ImageSlotKey;
   const customSrc = resolveImageSrc(imgSlot);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [symbolId, customSrc]);
+
   if (customSrc && !imgFailed) {
     return (
       <img
@@ -42,9 +46,11 @@ export function SymbolGlyph({
         alt={def.displayName}
         width={size}
         height={size}
+        decoding="async"
+        draggable={false}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className={`object-contain ${className}`}
+        className={`object-contain select-none ${className}`}
         style={{ width: size, height: size }}
       />
     );

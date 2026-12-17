@@ -1,3 +1,5 @@
+import { resolvePublicUrl } from './assetStore';
+
 export type LamClipName =
   | 'enter'
   | 'idle'
@@ -156,25 +158,67 @@ export interface LamAnimState {
 }
 
 const sheetCache = new Map<LamClipName, HTMLImageElement>();
+const sheetFailCounts = new Map<LamClipName, number>();
+
+function loadSheet(name: LamClipName): HTMLImageElement {
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    sheetFailCounts.delete(name);
+  };
+  img.onerror = () => {
+    sheetFailCounts.set(name, (sheetFailCounts.get(name) ?? 0) + 1);
+    sheetCache.delete(name);
+  };
+  img.src = resolvePublicUrl(LAM_SHEET_SPEC.clips[name].image);
+  sheetCache.set(name, img);
+  return img;
+}
 
 export function preloadLamSheets(): void {
   (Object.keys(LAM_SHEET_SPEC.clips) as LamClipName[]).forEach((name) => {
     if (!sheetCache.has(name)) {
-      const img = new Image();
-      img.src = LAM_SHEET_SPEC.clips[name].image;
-      sheetCache.set(name, img);
+      loadSheet(name);
     }
   });
 }
 
+export function waitForCoreLamSheets(timeoutMs = 1600): Promise<void> {
+  const core: LamClipName[] = ['enter', 'idle', 'raise', 'charge', 'cast', 'recover'];
+  return Promise.all(
+    core.map((name) => {
+      const cached = sheetCache.get(name);
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        return Promise.resolve();
+      }
+      const img = cached ?? loadSheet(name);
+      return new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        img.addEventListener('load', () => { clearTimeout(timer); finish(); }, { once: true });
+        img.addEventListener('error', () => { clearTimeout(timer); finish(); }, { once: true });
+      });
+    })
+  ).then(() => undefined);
+}
+
 export function getLamSheetImage(clip: LamClipName): HTMLImageElement | null {
   let img = sheetCache.get(clip);
-  if (!img) {
-    img = new Image();
-    img.src = LAM_SHEET_SPEC.clips[clip].image;
-    sheetCache.set(clip, img);
+  if (img) {
+    if (img.complete && img.naturalWidth > 0) return img;
+    if (img.complete && img.naturalWidth === 0) {
+      sheetCache.delete(clip);
+    } else {
+      return null;
+    }
   }
-  if (img.complete && img.naturalWidth > 0) return img;
+  if ((sheetFailCounts.get(clip) ?? 0) >= 3) return null;
+  loadSheet(clip);
   return null;
 }
 

@@ -156,27 +156,70 @@ export function getAssetPack(): CustomAssetPack {
   return currentPack;
 }
 
+export function resolvePublicUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  if (
+    rawUrl.startsWith('data:') ||
+    rawUrl.startsWith('blob:') ||
+    rawUrl.startsWith('http://') ||
+    rawUrl.startsWith('https://')
+  ) {
+    return rawUrl;
+  }
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const trimmed = rawUrl.startsWith('/') ? rawUrl.slice(1) : rawUrl;
+  return `${normalizedBase}${trimmed}`;
+}
+
 export function resolveImageSrc(key: ImageSlotKey): string {
-  return currentPack.images[key] || staticAssets.images[key] || '';
+  const raw = currentPack.images[key] || staticAssets.images[key] || '';
+  return resolvePublicUrl(raw);
 }
 
 export function resolveAudioSrc(key: AudioSlotKey): string {
-  return currentPack.audio[key] || staticAssets.audio[key] || '';
+  const raw = currentPack.audio[key] || staticAssets.audio[key] || '';
+  return resolvePublicUrl(raw);
+}
+
+const failedSrcCounts = new Map<string, number>();
+
+function loadCacheImage(src: string): HTMLImageElement {
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    failedSrcCounts.delete(src);
+    notifyListeners();
+  };
+  img.onerror = () => {
+    const count = (failedSrcCounts.get(src) ?? 0) + 1;
+    failedSrcCounts.set(src, count);
+    // Allow automatic retry if image failed transiently
+    imageCache.delete(src);
+  };
+  img.src = src;
+  imageCache.set(src, img);
+  return img;
 }
 
 export function getLoadedImage(key: ImageSlotKey): HTMLImageElement | null {
   const src = resolveImageSrc(key);
   if (!src) return null;
   const cached = imageCache.get(src);
-  if (cached && cached.complete && cached.naturalWidth > 0) {
-    return cached;
+  if (cached) {
+    if (cached.complete && cached.naturalWidth > 0) {
+      return cached;
+    }
+    if (cached.complete && cached.naturalWidth === 0) {
+      imageCache.delete(src);
+    } else {
+      return null;
+    }
   }
-  if (!cached) {
-    const img = new Image();
-    img.src = src;
-    img.onload = () => notifyListeners();
-    imageCache.set(src, img);
+  if ((failedSrcCounts.get(src) ?? 0) >= 3) {
+    return null;
   }
+  loadCacheImage(src);
   return null;
 }
 
@@ -184,11 +227,43 @@ export function preloadAllImageSlots(): void {
   (Object.keys(staticAssets.images) as ImageSlotKey[]).forEach((key) => {
     const src = resolveImageSrc(key);
     if (src && !imageCache.has(src)) {
-      const img = new Image();
-      img.src = src;
-      img.onload = () => notifyListeners();
-      imageCache.set(src, img);
+      loadCacheImage(src);
     }
+  });
+}
+
+export function waitForImageSlot(key: ImageSlotKey, timeoutMs = 1800): Promise<void> {
+  const src = resolveImageSrc(key);
+  if (!src) return Promise.resolve();
+  const cached = imageCache.get(src);
+  if (cached && cached.complete && cached.naturalWidth > 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    const img = cached ?? loadCacheImage(src);
+    img.addEventListener(
+      'load',
+      () => {
+        clearTimeout(timer);
+        finish();
+      },
+      { once: true }
+    );
+    img.addEventListener(
+      'error',
+      () => {
+        clearTimeout(timer);
+        finish();
+      },
+      { once: true }
+    );
   });
 }
 

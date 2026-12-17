@@ -1,3 +1,5 @@
+import { resolvePublicUrl } from './assetStore';
+
 export type EnemyClipName = 'move' | 'death';
 
 export interface EnemyClipConfig {
@@ -109,6 +111,7 @@ export const ENEMY_SHEET_SPECS: Record<string, EnemySheetSpec> = {
 };
 
 const sheetCache = new Map<string, HTMLImageElement>();
+const sheetFailCounts = new Map<string, number>();
 let flashScratchCanvas: HTMLCanvasElement | null = null;
 
 function getFlashScratchCanvas(): HTMLCanvasElement | null {
@@ -129,27 +132,69 @@ export function getEnemySheetSpec(enemyId: string): EnemySheetSpec | null {
   return ENEMY_SHEET_SPECS[enemyId] ?? null;
 }
 
+function loadEnemySheet(rawSrc: string): HTMLImageElement {
+  const src = resolvePublicUrl(rawSrc);
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    sheetFailCounts.delete(rawSrc);
+  };
+  img.onerror = () => {
+    sheetFailCounts.set(rawSrc, (sheetFailCounts.get(rawSrc) ?? 0) + 1);
+    sheetCache.delete(rawSrc);
+  };
+  img.src = src;
+  sheetCache.set(rawSrc, img);
+  return img;
+}
+
 export function preloadEnemySheets(): void {
   Object.values(ENEMY_SHEET_SPECS).forEach((spec) => {
     (['move', 'death'] as EnemyClipName[]).forEach((clip) => {
       const src = spec.clips[clip].image;
       if (!sheetCache.has(src)) {
-        const img = new Image();
-        img.src = src;
-        sheetCache.set(src, img);
+        loadEnemySheet(src);
       }
     });
   });
 }
 
+export function waitForCoreEnemySheets(timeoutMs = 1600): Promise<void> {
+  const srcs = Object.values(ENEMY_SHEET_SPECS).map((spec) => spec.clips.move.image);
+  return Promise.all(
+    srcs.map((rawSrc) => {
+      const cached = sheetCache.get(rawSrc);
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        return Promise.resolve();
+      }
+      const img = cached ?? loadEnemySheet(rawSrc);
+      return new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        img.addEventListener('load', () => { clearTimeout(timer); finish(); }, { once: true });
+        img.addEventListener('error', () => { clearTimeout(timer); finish(); }, { once: true });
+      });
+    })
+  ).then(() => undefined);
+}
+
 function getLoadedSheet(src: string): HTMLImageElement | null {
-  let img = sheetCache.get(src);
-  if (!img) {
-    img = new Image();
-    img.src = src;
-    sheetCache.set(src, img);
+  const img = sheetCache.get(src);
+  if (img) {
+    if (img.complete && img.naturalWidth > 0) return img;
+    if (img.complete && img.naturalWidth === 0) {
+      sheetCache.delete(src);
+    } else {
+      return null;
+    }
   }
-  if (img.complete && img.naturalWidth > 0) return img;
+  if ((sheetFailCounts.get(src) ?? 0) >= 3) return null;
+  loadEnemySheet(src);
   return null;
 }
 

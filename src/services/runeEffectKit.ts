@@ -1,6 +1,11 @@
-import { getEffectiveSymbol, getLoadedImage, type ImageSlotKey } from './assetStore';
+import {
+  getEffectiveSymbol,
+  getLoadedImage,
+  resolvePublicUrl,
+  type ImageSlotKey,
+} from './assetStore';
 
-const BASE_PATH = '/assets/final/fx/textbox/';
+const BASE_PATH = resolvePublicUrl('/assets/final/fx/textbox/');
 
 const TEX_PATHS = [
   'png/left.png',
@@ -33,27 +38,69 @@ const TEX_PATHS = [
 ] as const;
 
 const imgCache = new Map<string, HTMLImageElement>();
+const imgFailCounts = new Map<string, number>();
 const customBurnCache = new Map<string, HTMLCanvasElement[]>();
 const customGlyphCache = new Map<string, HTMLCanvasElement>();
+
+function loadTex(rel: string): HTMLImageElement {
+  const im = new Image();
+  im.decoding = 'async';
+  im.onload = () => {
+    imgFailCounts.delete(rel);
+  };
+  im.onerror = () => {
+    imgFailCounts.set(rel, (imgFailCounts.get(rel) ?? 0) + 1);
+    imgCache.delete(rel);
+  };
+  im.src = `${BASE_PATH}${rel}`;
+  imgCache.set(rel, im);
+  return im;
+}
 
 export function preloadRuneEffectKit(): void {
   for (const rel of TEX_PATHS) {
     if (!imgCache.has(rel)) {
-      const im = new Image();
-      im.src = `${BASE_PATH}${rel}`;
-      imgCache.set(rel, im);
+      loadTex(rel);
     }
   }
 }
 
+export function waitForCoreRuneKit(timeoutMs = 1500): Promise<void> {
+  const core = ['png/left.png', 'png/center.png', 'png/right.png'];
+  return Promise.all(
+    core.map((rel) => {
+      const cached = imgCache.get(rel);
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        return Promise.resolve();
+      }
+      const im = cached ?? loadTex(rel);
+      return new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const timer = setTimeout(finish, timeoutMs);
+        im.addEventListener('load', () => { clearTimeout(timer); finish(); }, { once: true });
+        im.addEventListener('error', () => { clearTimeout(timer); finish(); }, { once: true });
+      });
+    })
+  ).then(() => undefined);
+}
+
 function getTex(rel: string): HTMLImageElement | null {
-  let im = imgCache.get(rel);
-  if (!im) {
-    im = new Image();
-    im.src = `${BASE_PATH}${rel}`;
-    imgCache.set(rel, im);
+  const im = imgCache.get(rel);
+  if (im) {
+    if (im.complete && im.naturalWidth > 0) return im;
+    if (im.complete && im.naturalWidth === 0) {
+      imgCache.delete(rel);
+    } else {
+      return null;
+    }
   }
-  if (im.complete && im.naturalWidth > 0) return im;
+  if ((imgFailCounts.get(rel) ?? 0) >= 3) return null;
+  loadTex(rel);
   return null;
 }
 

@@ -1,27 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Coins, Star } from 'lucide-react';
+import battleBannerFallbackImg from './assets/images/homach_battle_bg_1797347710567.jpg';
+import bossSplashImg from './assets/images/homach_boss_card_1797347710881.jpg';
+import menuBackdropImg from './assets/images/homach_menu_backdrop_1797347708111.jpg';
+import worldMapFallbackImg from './assets/images/homach_world_map_1797347709912.jpg';
 import { BattleArena } from './components/BattleArena';
 import { DuoIcon, HomeIcon, PLAYER_AVATARS } from './components/GameIcon';
-import { preloadBossAssets } from './services/bossAnimator';
-import { preloadEnemySheets } from './services/enemyAnimator';
-import { preloadLamSheets } from './services/lamAnimator';
-import { preloadRuneEffectKit } from './services/runeEffectKit';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PuzzleScreen } from './components/PuzzleScreen';
 import { ShopScreen } from './components/ShopScreen';
-import { SymbolGlyph } from './components/SymbolGlyph';
 import { TutorialCodexModal } from './components/TutorialCodexModal';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { VictoryModal } from './components/VictoryModal';
 import { TUTORIAL_MAP } from './data/tutorials';
 import {
-  getEffectiveDemoSymbols,
-  getEffectiveSymbol,
   initAssetStore,
   resolveImageSrc,
+  resolvePublicUrl,
   subscribeAssets,
   type ImageSlotKey,
 } from './services/assetStore';
+import { preloadBossAssets } from './services/bossAnimator';
 import {
   CONSTANTS,
   ITEM_MAP,
@@ -29,26 +28,25 @@ import {
   LEVEL_MAP,
   PUZZLE_MAP,
 } from './services/dataRegistry';
-import { recognizeGesture } from './services/gestureRecognizer';
+import { preloadEnemySheets } from './services/enemyAnimator';
+import { preloadLamSheets } from './services/lamAnimator';
+import { preloadRuneEffectKit } from './services/runeEffectKit';
 import {
   loadSaveState,
   persistSaveState,
   resetSaveState,
 } from './services/saveManager';
 import type {
-  Point2D,
   SaveState,
   ScreenId,
   TutorialId,
   VictorySummary,
 } from './types/game';
 
-const HOME_BG_VIDEO = '/assets/final/home-bg.mp4';
-const LOGO_IMG = '/assets/final/logo.png';
-const MENU_BACKDROP_IMG = '/src/assets/images/homach_menu_backdrop_1797347708111.jpg';
-const WORLD_MAP_IMG = '/assets/final/map-bg.png';
-const BOSS_SPLASH_IMG = '/src/assets/images/homach_boss_card_1797347710881.jpg';
-const BATTLE_BANNER_IMG = '/assets/final/combat-bg.png';
+const HOME_BG_VIDEO = resolvePublicUrl('/assets/final/home-bg.mp4');
+const LOGO_IMG = resolvePublicUrl('/assets/final/logo.png');
+const WORLD_MAP_IMG = resolvePublicUrl('/assets/final/map-bg.png');
+const BATTLE_BANNER_IMG = resolvePublicUrl('/assets/final/combat-bg.png');
 
 export default function App() {
   const [saveState, setSaveState] = useState<SaveState>(() => loadSaveState());
@@ -63,23 +61,53 @@ export default function App() {
   );
   const [showTutorialCodex, setShowTutorialCodex] = useState(false);
   const [, setAssetTick] = useState(0);
+  const [worldMapFailed, setWorldMapFailed] = useState(false);
+  const [battleBannerFailed, setBattleBannerFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Initialize asset store & preload combat spritesheets at startup
+  // Initialize asset store & preload core spritesheets at startup
   useEffect(() => {
     void initAssetStore();
     preloadLamSheets();
     preloadEnemySheets();
     preloadRuneEffectKit();
-    void preloadBossAssets();
     return subscribeAssets(() => setAssetTick((t) => t + 1));
   }, []);
+
+  // Ensure background menu video reliably plays on Android WebView / mobile Safari
+  useEffect(() => {
+    if (screen !== 'UI01_SPLASH' && screen !== 'UI02_MAIN_MENU') return;
+    const vid = bgVideoRef.current;
+    if (!vid) return;
+    vid.muted = true;
+    const tryPlay = () => {
+      void vid.play().catch(() => {});
+    };
+    tryPlay();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tryPlay();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [screen]);
+
+  // Preload boss atlas pages once user focuses or enters Boss flow
+  useEffect(() => {
+    if (
+      mapFocusId === 'BOSS_01' ||
+      selectedLevelId === 'BOSS_01' ||
+      screen === 'UI14_BOSS_INTRO'
+    ) {
+      void preloadBossAssets();
+    }
+  }, [mapFocusId, selectedLevelId, screen]);
 
   // Persist save changes to localStorage
   useEffect(() => {
     persistSaveState(saveState);
   }, [saveState]);
 
-  const effectiveDemoSymbols = getEffectiveDemoSymbols();
   const selectedLevel = LEVEL_MAP.get(selectedLevelId) ?? LEVELS[0];
   const equippedItem =
     ITEM_MAP.get(saveState.equippedSupportItem) ?? ITEM_MAP.get('IT01')!;
@@ -232,84 +260,56 @@ export default function App() {
   const mapFocusedCompleted = saveState.completedLevels.includes(mapFocusedLevel.levelId);
 
   return (
-    <div className="min-h-screen w-full bg-[#0b0907] text-[#f4ede2] flex items-center justify-center p-0 sm:p-4 lg:p-6">
-      <div className="w-full max-w-[1380px] flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-8">
-        {/* Left Desktop Guide: Symbol Drawing Reference & Live Practice Pad */}
-        <aside className="hidden lg:flex w-80 shrink-0 flex-col gap-5 rounded-2xl game-panel p-5">
-          <div>
-            <p className="text-xs font-medium text-[#d4a24c]">Cẩm Nang Ấn Chú</p>
-            <h2 className="mt-0.5 font-display text-2xl font-bold text-[#f4ede2]">
-              Bộ 12 Ấn Chú
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#cbbda6]">
-              Vẽ trực tiếp 1 nét lên màn hình chiến đấu để phá ấn trên mọi quái cùng ký tự.
-            </p>
-          </div>
-
-          <div className="max-h-[310px] space-y-2 overflow-y-auto no-scrollbar pr-0.5">
-            {effectiveDemoSymbols.map((sym) => (
-              <div
-                key={sym.symbolId}
-                className="flex items-center gap-2.5 rounded-xl border border-[#3a2f22] bg-[#16120e] p-2"
-              >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#d4a24c]/30 bg-[#100d0a]">
-                  <SymbolGlyph symbolId={sym.symbolId} size={24} strokeWidth={9} />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="font-semibold text-[#f4ede2]">
-                      {sym.displayName}
-                    </span>
-                    <span className="text-[#9c8e7a]">· {sym.codeName}</span>
-                    <span className="text-[#9c8e7a]">· {sym.strokeCount} nét</span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-[#cbbda6] leading-snug">
-                    {sym.guideHint}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <SymbolPracticePad />
-        </aside>
-
-        {/* Center 9:16 Portrait Mobile Game Stage (1080x1920 reference) */}
-        <main className="safe-area-shell relative h-[100dvh] w-full sm:h-[min(92vh,880px)] sm:w-auto sm:aspect-[9/16] overflow-hidden sm:rounded-[26px] border-0 sm:border-2 sm:border-[#d4a24c]/45 bg-[#120e0b] shadow-[0_24px_70px_rgba(0,0,0,0.85)]">
+    <div className="h-[100dvh] w-full overflow-hidden bg-[#090706] text-[#f4ede2] flex items-center justify-center p-0 sm:p-3">
+      {/* Mobile-Only Portrait Game Stage */}
+      <main className="safe-area-shell relative h-full w-full max-w-[480px] sm:h-[min(96dvh,920px)] sm:w-[min(92vw,430px,52dvh)] overflow-hidden sm:rounded-[28px] border-0 sm:border-2 sm:border-[#d4a24c]/45 bg-[#120e0b] shadow-[0_24px_70px_rgba(0,0,0,0.85)]">
           {/* UI01 SPLASH */}
           {screen === 'UI01_SPLASH' && (
-            <div className="relative flex h-full flex-col items-center justify-between overflow-hidden bg-[#120e0b] p-6 text-center">
+            <div className="no-scrollbar relative flex h-full flex-col items-center justify-between overflow-y-auto bg-[#120e0b] p-5 sm:p-6 text-center">
               <video
+                ref={bgVideoRef}
                 src={HOME_BG_VIDEO}
-                poster={MENU_BACKDROP_IMG}
+                poster={menuBackdropImg}
                 autoPlay
                 loop
                 muted
                 playsInline
+                preload="auto"
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0d0a08]/70 via-[#0d0a08]/18 to-[#0c0907]/90" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0d0a08]/72 via-[#0d0a08]/20 to-[#0c0907]/92" />
 
-              <div className="relative z-10 mt-3">
+              <div className="relative z-10 mt-2">
                 <p className="text-xs font-semibold tracking-wider text-[#f3d18a] drop-shadow">
                   Truyền Thuyết Hùng Vương · Làng Đông Sơn
                 </p>
               </div>
 
-              <div className="relative z-10 flex flex-col items-center">
-                <h1 className="sr-only">Hộ Mạch</h1>
-                <img
-                  src={LOGO_IMG}
-                  alt="Logo Hộ Mạch"
-                  className="w-64 sm:w-72 max-w-[84%] object-contain drop-shadow-[0_12px_32px_rgba(0,0,0,0.88)] animate-float-gentle"
-                />
-                <p className="mt-1 max-w-[26ch] text-sm font-medium leading-relaxed text-[#ece0cc] drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              <div className="relative z-10 flex flex-col items-center my-auto py-2">
+                {logoFailed ? (
+                  <h1 className="font-display text-5xl font-bold text-[#f6dc9c] drop-shadow">
+                    HỘ MẠCH
+                  </h1>
+                ) : (
+                  <>
+                    <h1 className="sr-only">Hộ Mạch</h1>
+                    <img
+                      src={LOGO_IMG}
+                      alt="Logo Hộ Mạch"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoFailed(true)}
+                      className="w-56 sm:w-64 max-w-[78%] object-contain drop-shadow-[0_12px_32px_rgba(0,0,0,0.88)] animate-float-gentle"
+                    />
+                  </>
+                )}
+                <p className="mt-1.5 max-w-[26ch] text-sm font-medium leading-relaxed text-[#ece0cc] drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                   Vẽ ấn chú cổ bảo vệ Trống Đồng và nối lại Long Mạch đất Việt.
                 </p>
               </div>
 
-              <div className="relative z-10 w-full space-y-2.5 mb-2">
+              <div className="relative z-10 w-full space-y-2.5 pb-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setScreen('UI02_MAIN_MENU')}
@@ -320,23 +320,22 @@ export default function App() {
                 <div className="flex justify-center">
                   <PWAInstallButton />
                 </div>
-                <p className="text-[11px] font-medium text-[#cbbda6]/90 drop-shadow">
-                  Phiên bản Demo Màn Dọc 9:16
-                </p>
               </div>
             </div>
           )}
 
           {/* UI02 MAIN MENU (Mobile Game Lobby) */}
           {screen === 'UI02_MAIN_MENU' && (
-            <div className="relative flex h-full flex-col justify-between overflow-hidden bg-[#120e0b] p-5">
+            <div className="no-scrollbar relative flex h-full flex-col justify-between overflow-y-auto bg-[#120e0b] p-3.5 sm:p-5">
               <video
+                ref={bgVideoRef}
                 src={HOME_BG_VIDEO}
-                poster={MENU_BACKDROP_IMG}
+                poster={menuBackdropImg}
                 autoPlay
                 loop
                 muted
                 playsInline
+                preload="auto"
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               />
@@ -355,7 +354,11 @@ export default function App() {
                       src={PLAYER_AVATARS[avatarGender]}
                       alt="Chân dung Lam"
                       draggable={false}
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover object-top transition-transform duration-200 ${
+                        avatarGender === 'female'
+                          ? 'origin-[61%_33%] scale-[2.25]'
+                          : 'origin-[45%_31%] scale-[2.3]'
+                      }`}
                     />
                     <span className="absolute right-0.5 bottom-0.5 flex h-4 w-4 items-center justify-center rounded-md bg-[#0f0c09]/85 border border-[#e2b25c]/50">
                       <DuoIcon name={avatarGender === 'female' ? 'nu' : 'nam'} className="h-3 w-3" />
@@ -395,13 +398,24 @@ export default function App() {
               </header>
 
               {/* Center Living Logo */}
-              <div className="relative z-10 flex flex-col items-center text-center pointer-events-none -mt-2">
-                <h1 className="sr-only">Hộ Mạch</h1>
-                <img
-                  src={LOGO_IMG}
-                  alt="Logo Hộ Mạch"
-                  className="w-56 sm:w-64 max-w-[78%] object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.88)]"
-                />
+              <div className="relative z-10 flex flex-col items-center text-center pointer-events-none my-auto py-1">
+                {logoFailed ? (
+                  <h1 className="font-display text-4xl font-bold text-[#f6dc9c] drop-shadow">
+                    HỘ MẠCH
+                  </h1>
+                ) : (
+                  <>
+                    <h1 className="sr-only">Hộ Mạch</h1>
+                    <img
+                      src={LOGO_IMG}
+                      alt="Logo Hộ Mạch"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoFailed(true)}
+                      className="w-44 sm:w-52 max-h-[26dvh] max-w-[68%] object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.88)]"
+                    />
+                  </>
+                )}
                 <p className="-mt-1 text-xs font-semibold text-[#38d9c0] drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                   Đông Sơn Cổ Trận · {isDs01Restored ? 'Long Mạch Đã Thông' : 'Chờ Khôi Phục Long Mạch'}
                 </p>
@@ -514,11 +528,15 @@ export default function App() {
 
           {/* UI03 WORLD MAP (Interactive Map Nodes over Illustrated Dong Son Map) */}
           {screen === 'UI03_WORLD_MAP' && (
-            <div className="relative flex h-full flex-col justify-between overflow-hidden bg-[#120e0b] p-4">
+            <div className="relative flex h-full flex-col justify-between overflow-hidden bg-[#120e0b] p-3.5 sm:p-4">
               <img
-                src={WORLD_MAP_IMG}
+                src={worldMapFailed ? worldMapFallbackImg : WORLD_MAP_IMG}
                 alt="Bản đồ vùng đất tổ Đông Sơn"
+                decoding="async"
                 referrerPolicy="no-referrer"
+                onError={() => {
+                  if (!worldMapFailed) setWorldMapFailed(true);
+                }}
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               />
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0d0a08]/85 via-transparent to-[#0d0a08]/95" />
@@ -740,9 +758,21 @@ export default function App() {
                       {/* Illustrated Header Strip */}
                       <div className="relative h-28 w-full overflow-hidden bg-[#1a130e]">
                         <img
-                          src={isBoss ? BOSS_SPLASH_IMG : BATTLE_BANNER_IMG}
+                          src={
+                            isBoss
+                              ? bossSplashImg
+                              : battleBannerFailed
+                              ? battleBannerFallbackImg
+                              : BATTLE_BANNER_IMG
+                          }
                           alt={lvl.displayName}
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          onError={() => {
+                            if (!isBoss && !battleBannerFailed) {
+                              setBattleBannerFailed(true);
+                            }
+                          }}
                           className="h-full w-full object-cover"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-[#16110d] via-[#16110d]/35 to-transparent" />
@@ -823,11 +853,12 @@ export default function App() {
 
           {/* UI14 BOSS INTRODUCTION */}
           {screen === 'UI14_BOSS_INTRO' && selectedLevel.bossConfig && (
-            <div className="relative flex h-full flex-col justify-between overflow-hidden bg-[#140d0c]">
-              <div className="relative h-[46%] w-full overflow-hidden bg-[#1f100e]">
+            <div className="relative flex h-full flex-col overflow-hidden bg-[#140d0c]">
+              <div className="relative h-[30%] min-h-[155px] shrink-0 w-full overflow-hidden bg-[#1f100e]">
                 <img
-                  src={BOSS_SPLASH_IMG}
+                  src={bossSplashImg}
                   alt={selectedLevel.bossConfig.displayName}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
@@ -836,70 +867,70 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScreen('UI04_LEVEL_SELECT')}
-                  className="game-btn-wood absolute top-4 left-4 flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-[#f4ede2] cursor-pointer"
+                  className="game-btn-wood absolute top-3.5 left-3.5 flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-[#f4ede2] cursor-pointer"
                 >
                   <DuoIcon name="quay-lai" className="h-4 w-4" />
                   Quay lại
                 </button>
 
-                <div className="absolute inset-x-5 bottom-3">
+                <div className="absolute inset-x-4 bottom-2.5">
                   <p className="text-xs font-bold tracking-wider text-[#f87171]">
                     Thủ Lĩnh Rừng Thẳm · 2 Giai Đoạn
                   </p>
-                  <h2 className="font-display text-4xl font-bold text-[#faf0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)]">
+                  <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#faf0dc] drop-shadow-[0_3px_14px_rgba(0,0,0,0.9)] leading-tight">
                     {selectedLevel.bossConfig.displayName}
                   </h2>
                 </div>
               </div>
 
-              <div className="flex flex-1 flex-col justify-between p-5 pt-2">
-                <div className="space-y-3">
-                  <p className="text-xs leading-relaxed text-[#d9cbb8]">
-                    {selectedLevel.bossConfig.description}
-                  </p>
+              <div className="no-scrollbar flex-1 overflow-y-auto p-4 space-y-2.5">
+                <p className="text-xs leading-relaxed text-[#d9cbb8]">
+                  {selectedLevel.bossConfig.description}
+                </p>
 
-                  <div className="game-panel rounded-xl p-3.5 space-y-2 text-xs text-[#cbbda6]">
-                    <div className="flex justify-between">
-                      <span>Chuỗi ấn Giai đoạn 1 / 2</span>
-                      <span className="font-mono font-bold text-[#f4ede2]">6 / 8 ký tự</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Ngắt đòn khi Cảnh báo</span>
-                      <span className="font-mono font-bold text-[#f4ede2]">2 ký tự liên tiếp</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Hồi sinh (Hồi Mạch Ngọc)</span>
-                      <span className="font-bold text-[#f87171]">Không khả dụng</span>
-                    </div>
+                <div className="game-panel rounded-xl p-3 space-y-1.5 text-xs text-[#cbbda6]">
+                  <div className="flex justify-between">
+                    <span>Chuỗi ấn Giai đoạn 1 / 2</span>
+                    <span className="font-mono font-bold text-[#f4ede2]">6 / 8 ký tự</span>
                   </div>
-
-                  <div className="rounded-xl border border-[#ef4444]/55 bg-[#2a0f0e]/85 p-3 text-xs leading-relaxed text-[#fecaca]">
-                    <div className="flex items-center gap-1.5 font-extrabold text-[#fca5a5] mb-1">
-                      <DuoIcon name="thong-tin" className="h-4 w-4" />
-                      <span>Lưu ý trước khi chiến đấu</span>
-                    </div>
-                    <p>
-                      Hồi Mạch Ngọc không có hiệu lực khi đối đầu với Đại yêu. Nếu Linh Lực cạn kiệt, trận chiến sẽ kết thúc. Hãy khôi phục các điểm Long Mạch để nhận thêm lợi thế trước trận chiến.
-                    </p>
+                  <div className="flex justify-between">
+                    <span>Ngắt đòn khi Cảnh báo</span>
+                    <span className="font-mono font-bold text-[#f4ede2]">2 ký tự liên tiếp</span>
                   </div>
-
-                  <div
-                    className={`rounded-xl border p-3 text-xs ${
-                      isDs01Restored
-                        ? 'border-[#38d9c0]/45 bg-[#102622] text-[#d6f5ef]'
-                        : 'border-[#4a3e30] bg-[#1a1411] text-[#a79782]'
-                    }`}
-                  >
-                    {isDs01Restored
-                      ? `Lợi thế Long Mạch Đông Sơn đang kích hoạt: ${CONSTANTS.restorationBossBuffs.DS_01.label}.`
-                      : 'Chưa khôi phục Long Mạch Làng Đông Sơn (chưa có lợi thế giảm tốc độ quái triệu hồi).'}
+                  <div className="flex justify-between">
+                    <span>Hồi sinh (Hồi Mạch Ngọc)</span>
+                    <span className="font-bold text-[#f87171]">Không khả dụng</span>
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-[#ef4444]/55 bg-[#2a0f0e]/85 p-3 text-xs leading-relaxed text-[#fecaca]">
+                  <div className="flex items-center gap-1.5 font-extrabold text-[#fca5a5] mb-1">
+                    <DuoIcon name="thong-tin" className="h-4 w-4" />
+                    <span>Lưu ý trước khi chiến đấu</span>
+                  </div>
+                  <p>
+                    Hồi Mạch Ngọc không có hiệu lực khi đối đầu với Đại yêu. Nếu Linh Lực cạn kiệt, trận chiến sẽ kết thúc. Hãy khôi phục các điểm Long Mạch để nhận thêm lợi thế trước trận chiến.
+                  </p>
+                </div>
+
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    isDs01Restored
+                      ? 'border-[#38d9c0]/45 bg-[#102622] text-[#d6f5ef]'
+                      : 'border-[#4a3e30] bg-[#1a1411] text-[#a79782]'
+                  }`}
+                >
+                  {isDs01Restored
+                    ? `Lợi thế Long Mạch Đông Sơn đang kích hoạt: ${CONSTANTS.restorationBossBuffs.DS_01.label}.`
+                    : 'Chưa khôi phục Long Mạch Làng Đông Sơn (chưa có lợi thế giảm tốc độ quái triệu hồi).'}
+                </div>
+              </div>
+
+              <div className="shrink-0 border-t border-[#3b221e]/50 bg-[#140d0c]/95 px-4 py-3">
                 <button
                   type="button"
                   onClick={() => setScreen('UI05_EQUIPMENT')}
-                  className="game-btn-crimson w-full min-h-[52px] rounded-2xl px-5 py-3 text-base font-extrabold cursor-pointer"
+                  className="game-btn-crimson w-full min-h-[50px] rounded-2xl px-5 py-3 text-base font-extrabold cursor-pointer"
                 >
                   Chuẩn Bị Pháp Khí
                 </button>
@@ -1103,7 +1134,7 @@ export default function App() {
 
           {/* UI11 RESTORATION SELECTION */}
           {screen === 'UI11_RESTORATION_CHOICE' && (
-            <div className="relative flex h-full flex-col justify-between overflow-hidden bg-gradient-to-b from-[#0e201d] via-[#121614] to-[#0f0c0a] p-6 text-center">
+            <div className="no-scrollbar relative flex h-full flex-col justify-between overflow-y-auto bg-gradient-to-b from-[#0e201d] via-[#121614] to-[#0f0c0a] p-5 sm:p-6 text-center">
               <div className="mt-4">
                 <p className="text-xs font-semibold text-[#38d9c0]">
                   Sau Chiến Thắng · Làng Đông Sơn
@@ -1186,223 +1217,8 @@ export default function App() {
               onResetTutorials={handleResetTutorials}
             />
           )}
-        </main>
-
-        {/* Right Desktop Panel: Player Progress & Rules */}
-        <aside className="hidden lg:flex w-80 shrink-0 flex-col gap-5 rounded-2xl game-panel p-5">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src={PLAYER_AVATARS[avatarGender]}
-                  alt="Chân dung Lam"
-                  draggable={false}
-                  className="h-11 w-11 shrink-0 rounded-xl border border-[#e2b25c]/65 object-cover"
-                />
-                <div>
-                  <p className="text-xs font-medium text-[#d4a24c] flex items-center gap-1">
-                    <HomeIcon name="nhan-vat" className="h-3.5 w-3.5" />
-                    Hồ Sơ Hộ Mạch
-                  </p>
-                  <p className="text-sm font-bold text-[#faf0dc]">Lam</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleAvatarGender}
-                className="game-btn-wood flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-[#f3cf7a] cursor-pointer"
-              >
-                <DuoIcon name={avatarGender === 'female' ? 'nu' : 'nam'} className="h-3.5 w-3.5" />
-                {avatarGender === 'female' ? 'Nữ' : 'Nam'}
-              </button>
-            </div>
-            <div className="mt-3 flex items-center justify-between">
-              <span className="text-sm text-[#cbbda6]">Ngân khố</span>
-              <span className="inline-flex items-center gap-1.5 font-mono text-xl font-bold text-[#e2b25c] tabular-nums">
-                {linhDongIconSrc && (
-                  <img
-                    src={linhDongIconSrc}
-                    alt="Linh Đồng"
-                    referrerPolicy="no-referrer"
-                    className="h-5 w-5 shrink-0 object-contain"
-                  />
-                )}
-                {saveState.coins.toLocaleString('vi-VN')} Linh Đồng
-              </span>
-            </div>
-          </div>
-
-          <div className="border-t border-[#32291f] pt-4 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-[#cbbda6]">Pháp khí trang bị</span>
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#f4ede2]">
-                {equippedIconSrc && (
-                  <img
-                    src={equippedIconSrc}
-                    alt={equippedItem.displayName}
-                    referrerPolicy="no-referrer"
-                    className="h-4 w-4 shrink-0 object-contain"
-                  />
-                )}
-                {equippedItem.displayName}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[#cbbda6]">Hồi Mạch Ngọc</span>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[#38d9c0] tabular-nums">
-                {reviveIconSrc && (
-                  <img
-                    src={reviveIconSrc}
-                    alt="Hồi Mạch Ngọc"
-                    referrerPolicy="no-referrer"
-                    className="h-4 w-4 shrink-0 object-contain"
-                  />
-                )}
-                {saveState.consumableInventory.IT04 ?? 0}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#cbbda6]">Long Mạch Đông Sơn</span>
-              <span
-                className={
-                  isDs01Restored ? 'text-[#38d9c0] font-semibold' : 'text-[#9c8e7a]'
-                }
-              >
-                {isDs01Restored ? 'Đã khôi phục' : 'Chưa khôi phục'}
-              </span>
-            </div>
-          </div>
-
-          <div className="border-t border-[#32291f] pt-4 space-y-2">
-            <h3 className="text-xs font-semibold text-[#d4a24c] flex items-center gap-1.5">
-              <DuoIcon name="huong-dan" className="h-4 w-4" />
-              Quy Tắc Chiến Đấu Cốt Lõi
-            </h3>
-            <ul className="space-y-1.5 text-xs leading-relaxed text-[#cbbda6]">
-              <li>· Quái không có thanh máu; vẽ đúng để xóa ký tự trên mọi quái đang mang nó.</li>
-              <li>· Tiêu diệt 2–5+ quái trong một nét vẽ để nhận Multi Kill và thưởng Linh Đồng.</li>
-              <li>· Mỗi lần vẽ trúng tích +10 Tụ Khí (hồi 0.8s). Đủ 100 Tụ Khí nhấn kích hoạt Pháp Khí.</li>
-              <li>· Boss Xương Cuồng giải theo đúng thứ tự chuỗi; giải 2 ký tự khi Boss cảnh báo để ngắt đòn.</li>
-            </ul>
-          </div>
-        </aside>
-      </div>
+      </main>
       <OfflineIndicator />
-    </div>
-  );
-}
-
-// Interactive practice pad on desktop sidebar so players can test drawing SYM_01..SYM_12
-function SymbolPracticePad() {
-  const [strokes, setStrokes] = useState<Point2D[][]>([]);
-  const [current, setCurrent] = useState<Point2D[]>([]);
-  const [drawing, setDrawing] = useState(false);
-  const [feedback, setFeedback] = useState<string>('Thử vẽ một ấn chú vào ô dưới');
-
-  const getPt = (e: React.PointerEvent<SVGSVGElement>): Point2D => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return {
-      x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * 220,
-      y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * 160,
-    };
-  };
-
-  const evaluate = (allStrokes: Point2D[][]) => {
-    const scaled = allStrokes.map((s) => s.map((p) => ({ x: p.x * 4, y: p.y * 4 })));
-    const res = recognizeGesture(scaled);
-    if (res.isValid && res.symbolId) {
-      const sym = getEffectiveSymbol(res.symbolId);
-      setFeedback(
-        `Nhận diện: ${sym?.displayName} (${Math.round(res.score * 100)}%)`
-      );
-    } else {
-      setFeedback('Chưa khớp ấn chú nào — thử nét dứt khoát hơn');
-    }
-  };
-
-  return (
-    <div className="border-t border-[#32291f] pt-4">
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-xs font-semibold text-[#e2b25c]">
-          Bảng Luyện Nét Vẽ
-        </span>
-        <button
-          type="button"
-          onClick={() => {
-            setStrokes([]);
-            setCurrent([]);
-            setFeedback('Đã xóa nét vẽ');
-          }}
-          className="text-[11px] text-[#9c8e7a] hover:text-[#f4ede2] cursor-pointer"
-        >
-          Xóa
-        </button>
-      </div>
-      <svg
-        viewBox="0 0 220 160"
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          setDrawing(true);
-          const pt = getPt(e);
-          setCurrent([pt]);
-        }}
-        onPointerMove={(e) => {
-          if (!drawing) return;
-          setCurrent((prev) => [...prev, getPt(e)]);
-        }}
-        onPointerUp={(e) => {
-          if (!drawing) return;
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-          setDrawing(false);
-          const nextStrokes = current.length >= 2 ? [...strokes, current] : strokes;
-          setCurrent([]);
-          if (nextStrokes.length >= 2) {
-            evaluate(nextStrokes);
-            setStrokes([]);
-          } else if (nextStrokes.length === 1) {
-            const scaled = nextStrokes.map((s) => s.map((p) => ({ x: p.x * 4, y: p.y * 4 })));
-            const quick = recognizeGesture(scaled);
-            if (quick.isValid) {
-              evaluate(nextStrokes);
-              setStrokes([]);
-            } else {
-              setStrokes(nextStrokes);
-              setFeedback('Chờ nét thứ 2...');
-              setTimeout(() => {
-                setStrokes((cur) => {
-                  if (cur.length === 1) {
-                    evaluate(cur);
-                    return [];
-                  }
-                  return cur;
-                });
-              }, 350);
-            }
-          }
-        }}
-        className="w-full h-36 rounded-xl border border-[#3a3024] bg-[#120f0c] touch-none cursor-crosshair"
-      >
-        {[...strokes, current].map((stroke, idx) => {
-          if (stroke.length < 2) return null;
-          const d = stroke
-            .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-            .join(' ');
-          return (
-            <path
-              key={idx}
-              d={d}
-              fill="none"
-              stroke="#e2b25c"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          );
-        })}
-      </svg>
-      <p className="mt-1.5 text-[11px] text-[#cbbda6]">{feedback}</p>
     </div>
   );
 }
