@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { BookOpen, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import { TUTORIAL_CATALOG } from '../data/tutorials';
 import type { TutorialCategory } from '../types/game';
+import { DuoIcon } from './GameIcon';
 import { CharacterPortrait } from './TutorialOverlay';
 
 interface TutorialCodexModalProps {
@@ -36,7 +36,7 @@ export function TutorialCodexModal({
       <div className="flex items-center justify-between gap-2 border-b border-[#d4a24c]/30 pb-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#d4a24c]/55 bg-[#22190f]">
-            <BookOpen className="h-5 w-5 text-[#f3cf7a]" />
+            <DuoIcon name="huong-dan" className="h-6 w-6" />
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#38d9c0]">
@@ -54,7 +54,7 @@ export function TutorialCodexModal({
           aria-label="Đóng hướng dẫn"
           className="game-btn-wood flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer"
         >
-          <X className="h-5 w-5" />
+          <DuoIcon name="dong" className="h-5 w-5" />
         </button>
       </div>
 
@@ -94,7 +94,7 @@ export function TutorialCodexModal({
                 </div>
                 {isSeen && (
                   <span className="flex shrink-0 items-center gap-1 rounded-lg bg-[#102925] px-2 py-0.5 text-[10px] font-bold text-[#38d9c0]">
-                    <CheckCircle2 className="h-3 w-3" />
+                    <DuoIcon name="xac-nhan" className="h-3.5 w-3.5" />
                     Đã xem
                   </span>
                 )}
@@ -134,7 +134,7 @@ export function TutorialCodexModal({
             onClick={onResetTutorials}
             className="game-btn-wood flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-[#f3cf7a] cursor-pointer"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <DuoIcon name="dat-lai" className="h-4 w-4" />
             Xem lại từ đầu
           </button>
         )}

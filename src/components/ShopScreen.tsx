@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Bell, Check, Coins, Gem, Shield, ShoppingBag, Sparkles } from 'lucide-react';
+import { Coins } from 'lucide-react';
 import { TUTORIAL_MAP } from '../data/tutorials';
 import { resolveImageSrc, type ImageSlotKey } from '../services/assetStore';
 import { audioManager } from '../services/audioManager';
 import { ITEMS } from '../services/dataRegistry';
 import type { SaveState } from '../types/game';
+import { DuoIcon } from './GameIcon';
 import { TutorialQuickToast } from './TutorialOverlay';
 
 const SHOP_BANNER_IMG = '/src/assets/images/homach_shop_keeper_1797347710627.jpg';
@@ -18,19 +19,18 @@ interface ShopScreenProps {
   onBack: () => void;
 }
 
-function DefaultItemEmblem({ itemId, active }: { itemId: string; active: boolean }) {
-  const color = active ? 'text-[#f5b942]' : 'text-[#d4a24c]';
+function DefaultItemEmblem({ itemId }: { itemId: string }) {
   switch (itemId) {
     case 'IT01':
-      return <Shield className={`h-6 w-6 ${color}`} />;
+      return <DuoIcon name="ho-menh-phu" className="h-7 w-7" />;
     case 'IT02':
-      return <Bell className={`h-6 w-6 ${color}`} />;
+      return <DuoIcon name="am-thanh" className="h-7 w-7" />;
     case 'IT03':
-      return <Sparkles className={`h-6 w-6 ${color}`} />;
+      return <DuoIcon name="vat-pham" className="h-7 w-7" />;
     case 'IT04':
-      return <Gem className="h-6 w-6 text-[#38d9c0]" />;
+      return <DuoIcon name="hoi-sinh" className="h-7 w-7" />;
     default:
-      return <Sparkles className={`h-6 w-6 ${color}`} />;
+      return <DuoIcon name="vat-pham" className="h-7 w-7" />;
   }
 }
 
@@ -58,6 +58,7 @@ export function ShopScreen({
   const tut11Text =
     TUTORIAL_MAP.get('TUT11')?.lines[0]?.text ??
     'Hãy sử dụng Linh Đồng thu thập được trong hành trình để sở hữu những pháp khí mới.';
+  const linhDongIcon = resolveImageSrc('item_linhDong');
 
   return (
     <div className="relative flex h-full flex-col bg-[#120e0b] text-[#f4ede2]">
@@ -85,11 +86,20 @@ export function ShopScreen({
             onClick={onBack}
             className="game-btn-wood flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-[#f4ede2] cursor-pointer"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <DuoIcon name="quay-lai" className="h-4 w-4" />
             Quay lại
           </button>
           <div className="game-panel flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1 font-mono text-xs font-bold text-[#f3cf7a] tabular-nums">
-            <Coins className="h-3.5 w-3.5 text-[#f5b942]" />
+            {linhDongIcon ? (
+              <img
+                src={linhDongIcon}
+                alt="Linh Đồng"
+                referrerPolicy="no-referrer"
+                className="h-5 w-5 shrink-0 object-contain"
+              />
+            ) : (
+              <Coins className="h-3.5 w-3.5 text-[#f5b942]" />
+            )}
             {saveState.coins.toLocaleString('vi-VN')} Linh Đồng
           </div>
         </div>
@@ -127,7 +137,7 @@ export function ShopScreen({
             >
               <div className="flex items-start gap-3">
                 <div
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${
+                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border ${
                     isEquipped
                       ? 'border-[#f0c975] bg-[#140e07]'
                       : 'border-[#3e3326] bg-[#110e0b]'
@@ -138,10 +148,10 @@ export function ShopScreen({
                       src={customIcon}
                       alt={item.displayName}
                       referrerPolicy="no-referrer"
-                      className="h-10 w-10 rounded-lg object-contain"
+                      className="h-12 w-12 rounded-lg object-contain"
                     />
                   ) : (
-                    <DefaultItemEmblem itemId={item.itemId} active={isEquipped} />
+                    <DefaultItemEmblem itemId={item.itemId} />
                   )}
                 </div>
 
@@ -191,7 +201,7 @@ export function ShopScreen({
                         : 'game-btn-wood cursor-pointer'
                     }`}
                   >
-                    {isEquipped && <Check className="h-3.5 w-3.5" />}
+                    {isEquipped && <DuoIcon name="xac-nhan" className="h-4 w-4" />}
                     {isEquipped ? 'Đang trang bị' : 'Trang bị'}
                   </button>
                 ) : (
@@ -205,7 +215,7 @@ export function ShopScreen({
                         : 'bg-[#26201a] text-[#6d6050] border border-[#362c22] cursor-not-allowed'
                     }`}
                   >
-                    <ShoppingBag className="h-3.5 w-3.5" />
+                    <DuoIcon name="cua-hang" className="h-4 w-4" />
                     Mua ({item.purchasePrice.toLocaleString('vi-VN')})
                   </button>
                 )}

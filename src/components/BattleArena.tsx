@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Pause, RotateCcw, Shield, Sparkles, Volume2, VolumeX, Zap } from 'lucide-react';
 import { buildItemTutorialCopy, TUTORIAL_MAP } from '../data/tutorials';
 import {
   CONSTANTS,
@@ -26,8 +25,33 @@ import {
   getLamTipWorldPos,
   preloadLamSheets,
   setLamClip,
+  startLamEnter,
+  triggerLamDefeat,
   type LamAnimState,
 } from '../services/lamAnimator';
+import {
+  drawEnemySprite,
+  getEnemySheetSpec,
+  hasEnemySheet,
+  preloadEnemySheets,
+} from '../services/enemyAnimator';
+import {
+  advanceBossAnim,
+  createInitialBossAnim,
+  drawBossLayers,
+  finishBossSummon,
+  interruptBossAttack,
+  isBossSceneDrawingLam,
+  playBossAction,
+  preloadBossAssets,
+  type BossAnimState,
+  type BossRenderOptions,
+} from '../services/bossAnimator';
+import {
+  createRuneLabel,
+  preloadRuneEffectKit,
+  type RuneLabelInstance,
+} from '../services/runeEffectKit';
 import type {
   GameplayState,
   LevelDefinition,
@@ -37,6 +61,7 @@ import type {
   TutorialSpeaker,
   VictorySummary,
 } from '../types/game';
+import { DuoIcon, PLAYER_AVATARS } from './GameIcon';
 import { SymbolGlyph } from './SymbolGlyph';
 import { TutorialCodexModal } from './TutorialCodexModal';
 import { TutorialOverlay, TutorialQuickToast } from './TutorialOverlay';
@@ -67,12 +92,15 @@ interface EnemyInstance {
   x: number;
   y: number;
   symbols: string[];
+  runeLabel: RuneLabelInstance;
   state: EnemyRuntimeState;
   stateTimer: number;
   hasResolvedContact: boolean;
   isBossSummon: boolean;
   isPeriodicSummon: boolean;
   hitFlash: number;
+  animTime: number;
+  deathProgress: number;
 }
 
 interface Particle {
@@ -185,6 +213,37 @@ const SPAWN_Y = CONSTANTS.arena.spawnY;
 const DEFENSE_Y = CONSTANTS.arena.defenseLineY;
 const BASE_SPEED = CONSTANTS.arena.baseSpeed;
 const LANES = CONSTANTS.arena.lanes as Record<'1' | '2' | '3', number>;
+const BOSS_RENDER_OPTS: BossRenderOptions = {
+  x: REF_W / 2,
+  y: 268,
+  width: 610,
+  line: DEFENSE_Y,
+  lamX: LAM_ANCHOR_X,
+  lamY: LAM_ANCHOR_Y,
+  lamWidth: Math.round((LAM_DRAW_SIZE * 320) / 256),
+  portalX: REF_W / 2,
+  portalY: 416,
+};
+
+function getEnemyVisualCenterY(enemy: EnemyInstance): number {
+  const spec = getEnemySheetSpec(enemy.enemyId);
+  if (spec) return enemy.y + spec.bodyCenterOffsetY;
+  return enemy.y;
+}
+
+function getEnemyRuneLabelTransform(enemy: EnemyInstance): {
+  x: number;
+  y: number;
+  scale: number;
+} {
+  const spec = getEnemySheetSpec(enemy.enemyId);
+  const animated = Boolean(spec && hasEnemySheet(enemy.enemyId));
+  const sy = animated && spec ? spec.medallionOffsetY : -90;
+  const maxHalfW = Math.min(enemy.x - 36, REF_W - 36 - enemy.x);
+  const baseHalfW = Math.max(60, enemy.runeLabel.baseWidth / 2);
+  const scale = Math.min(0.84, Math.max(0.56, maxHalfW / baseHalfW));
+  return { x: enemy.x, y: enemy.y + sy, scale };
+}
 
 export function BattleArena({
   level,
@@ -287,6 +346,7 @@ export function BattleArena({
     // Enemies & VFX
     nextEnemyId: 1,
     enemies: [] as EnemyInstance[],
+    dyingRuneLabels: [] as { label: RuneLabelInstance; x: number; y: number; scale: number }[],
     particles: [] as Particle[],
     banners: [] as FloatingBanner[],
     beams: [] as CastBeam[],
@@ -305,6 +365,8 @@ export function BattleArena({
     hitVignetteTimer: 0,
     lamCastTimer: 0,
     lamAnim: createInitialLamAnim(),
+    defeatAnimTimer: 0,
+    pendingLamEnterAfterTut: false,
     bossUnlockDialogueTimer: 0,
     multiKillBannerTimer: 0,
     multiKillBanner: null as { label: string; kills: number; bonus: number } | null,
@@ -331,6 +393,10 @@ export function BattleArena({
     bossInterruptCount: 0,
     bossTransitionTimer: 0,
     bossHitFlash: 0,
+    bossAnim: createInitialBossAnim(),
+    bossSummonHoldTimer: 0,
+    bossOpeningPortalOpen: false,
+    bossCinematic: 'NONE' as 'NONE' | 'FINISHER' | 'VICTORY',
 
     // Tutorial queue & interactive practice runtime
     tutorialQueue: [] as TutorialQueueItem[],
@@ -407,6 +473,10 @@ export function BattleArena({
     }
 
     sim.gameState = 'PLAYING';
+    if (sim.pendingLamEnterAfterTut) {
+      sim.pendingLamEnterAfterTut = false;
+      startLamEnter(sim.lamAnim);
+    }
   };
 
   // Helper to toggle audio mute
@@ -440,8 +510,9 @@ export function BattleArena({
     const sim = simRef.current;
     if (sim.gameState !== 'REVIVE_PROMPT') return;
     if (!accept) {
-      sim.gameState = 'DEFEAT';
-      audioManager.playDefeat();
+      triggerLamDefeat(sim.lamAnim);
+      sim.defeatAnimTimer = 1.65;
+      sim.gameState = 'DEFEAT_ANIM';
       return;
     }
     const revItem = ITEM_MAP.get('IT04')!;
@@ -473,14 +544,23 @@ export function BattleArena({
   useEffect(() => {
     preloadAllImageSlots();
     preloadLamSheets();
+    preloadEnemySheets();
+    preloadRuneEffectKit();
+    if (level.levelType === 'BOSS') {
+      preloadBossAssets();
+    }
     let rafId = 0;
     let lastTs = performance.now();
 
     // Trigger opening level tutorials (TUT01 for DS_01, TUT14 for BOSS_01)
     if (level.levelId === 'DS_01' && !completedTutorialsRef.current.has('TUT01')) {
+      simRef.current.pendingLamEnterAfterTut = true;
       enqueueTutorial({ id: 'TUT01' });
     } else if (level.levelType === 'BOSS' && !completedTutorialsRef.current.has('TUT14')) {
+      simRef.current.pendingLamEnterAfterTut = true;
       enqueueTutorial({ id: 'TUT14' });
+    } else {
+      startLamEnter(simRef.current.lamAnim);
     }
 
     const spawnParticles = (x: number, y: number, color: string, count: number) => {
@@ -549,14 +629,17 @@ export function BattleArena({
         x: LANES[String(lane) as '1' | '2' | '3'],
         y: SPAWN_Y,
         symbols: [...symbols],
+        runeLabel: createRuneLabel(symbols),
         state: 'SPAWNING',
         stateTimer: def.spawnDuration,
         hasResolvedContact: false,
         isBossSummon,
         isPeriodicSummon,
         hitFlash: 0,
+        animTime: Math.random() * 1.4,
+        deathProgress: 0,
       });
-      spawnParticles(LANES[String(lane) as '1' | '2' | '3'], SPAWN_Y, '#94a3b8', 6);
+      spawnParticles(LANES[String(lane) as '1' | '2' | '3'], SPAWN_Y - 50, '#94a3b8', 6);
     };
 
     const computeVictorySummary = (): VictorySummary => {
@@ -629,6 +712,17 @@ export function BattleArena({
       if (sim.gameState === 'TUTORIAL') {
         sim.tutorialAnimTime += dt;
         advanceLamAnim(sim.lamAnim, dt);
+        if (level.levelType === 'BOSS') {
+          advanceBossAnim(sim.bossAnim, dt);
+        }
+        for (const e of sim.enemies) {
+          if (e.state === 'ACTIVE' || e.state === 'SPAWNING') {
+            e.animTime += dt * 0.7;
+          }
+          e.runeLabel.update(dt * 1000);
+        }
+        sim.dyingRuneLabels.forEach((d) => d.label.update(dt * 1000));
+        sim.dyingRuneLabels = sim.dyingRuneLabels.filter((d) => !d.label.done);
 
         const activeTutEntry = sim.activeTutorial
           ? TUTORIAL_MAP.get(sim.activeTutorial.id)
@@ -687,6 +781,7 @@ export function BattleArena({
               const symDef = getEffectiveSymbol(symId);
               const symIdx = targetEnemy.symbols.indexOf(symId);
               targetEnemy.symbols.splice(symIdx, 1);
+              targetEnemy.runeLabel.hit(symId);
               targetEnemy.hitFlash = 0.25;
               setLamClip(sim.lamAnim, 'cast');
               sim.lamCastTimer = 0.45;
@@ -701,6 +796,7 @@ export function BattleArena({
                   LAM_DRAW_SIZE
                 ) ?? { x: LAM_ANCHOR_X - 58, y: DEFENSE_Y - 10 };
 
+              const targetCenterY = getEnemyVisualCenterY(targetEnemy);
               sim.feedbackTrail.push({
                 strokes: gesture,
                 color: symDef?.color ?? '#38d9c0',
@@ -710,13 +806,13 @@ export function BattleArena({
                 fromX: castOrigin.x,
                 fromY: castOrigin.y,
                 toX: targetEnemy.x,
-                toY: targetEnemy.y,
+                toY: targetCenterY,
                 color: symDef?.color ?? '#e2b25c',
                 life: 0.2,
                 maxLife: 0.2,
               });
-              spawnParticles(targetEnemy.x, targetEnemy.y, symDef?.color ?? '#e2b25c', 8);
-              spawnRipple(targetEnemy.x, targetEnemy.y, symDef?.color ?? '#e2b25c', 84, 0.3, 3.2);
+              spawnParticles(targetEnemy.x, targetCenterY, symDef?.color ?? '#e2b25c', 8);
+              spawnRipple(targetEnemy.x, targetCenterY, symDef?.color ?? '#e2b25c', 84, 0.3, 3.2);
 
               if (
                 sim.fever < CONSTANTS.fever.maxFever &&
@@ -750,13 +846,14 @@ export function BattleArena({
                 const edef = ENEMY_MAP.get(targetEnemy.enemyId);
                 targetEnemy.state = 'KILLED';
                 targetEnemy.stateTimer = edef?.deathDuration ?? 0.5;
+                targetEnemy.deathProgress = 0;
                 if (edef) {
                   sim.score += edef.scoreReward;
                   sim.enemyCoinsRaw += edef.coinReward;
                 }
                 sim.enemiesKilled += 1;
                 audioManager.playCorrectCast(1);
-                spawnRipple(targetEnemy.x, targetEnemy.y, symDef?.color ?? '#e2b25c', 110, 0.35, 3.6);
+                spawnRipple(targetEnemy.x, targetCenterY, symDef?.color ?? '#e2b25c', 110, 0.35, 3.6);
 
                 const finishedId = sim.activeTutorial.id;
                 markTutorialCompleted(finishedId);
@@ -785,6 +882,9 @@ export function BattleArena({
       // Handle Phase Transition clock separately while main combat pauses
       if (sim.gameState === 'PHASE_TRANSITION' && level.bossConfig) {
         advanceLamAnim(sim.lamAnim, dt);
+        advanceBossAnim(sim.bossAnim, dt);
+        sim.dyingRuneLabels.forEach((d) => d.label.update(dt * 1000));
+        sim.dyingRuneLabels = sim.dyingRuneLabels.filter((d) => !d.label.done);
         sim.bossTransitionTimer -= dt;
         if (sim.bossTransitionTimer <= 0) {
           sim.bossPhaseIndex += 1;
@@ -796,7 +896,28 @@ export function BattleArena({
           sim.bossAttackTimer = 0;
           sim.bossSummonTimer = 0;
           sim.bossInterruptCount = 0;
+          sim.bossOpeningPortalOpen = false;
+          sim.bossSummonHoldTimer = 0;
+          sim.bossCinematic = 'NONE';
+          playBossAction(sim.bossAnim, 'idle');
           sim.gameState = 'PLAYING';
+        }
+      }
+
+      if (sim.gameState === 'DEFEAT_ANIM') {
+        const lamEvents = advanceLamAnim(sim.lamAnim, dt);
+        sim.defeatAnimTimer -= dt;
+        if (level.levelType === 'BOSS') {
+          advanceBossAnim(sim.bossAnim, dt);
+        }
+        for (const e of sim.enemies) {
+          e.runeLabel.update(dt * 1000);
+        }
+        sim.dyingRuneLabels.forEach((d) => d.label.update(dt * 1000));
+        sim.dyingRuneLabels = sim.dyingRuneLabels.filter((d) => !d.label.done);
+        if (lamEvents.includes('defeat_end') || sim.defeatAnimTimer <= 0) {
+          sim.gameState = 'DEFEAT';
+          audioManager.playDefeat();
         }
       }
 
@@ -822,6 +943,62 @@ export function BattleArena({
           sim.multiKillBannerTimer = Math.max(0, sim.multiKillBannerTimer - dt);
           if (sim.multiKillBannerTimer <= 0) sim.multiKillBanner = null;
         }
+
+        if (level.levelType === 'BOSS') {
+          if (sim.bossSummonHoldTimer > 0) {
+            sim.bossSummonHoldTimer -= dt;
+            if (sim.bossSummonHoldTimer <= 0) {
+              finishBossSummon(sim.bossAnim);
+            }
+          }
+          const bossEvents = advanceBossAnim(sim.bossAnim, dt);
+          for (const ev of bossEvents) {
+            if (ev === 'release') {
+              audioManager.playItemActivate();
+            } else if (ev === 'bird_hit') {
+              sim.bossHitFlash = 0.35;
+              spawnParticles(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y, '#fde68a', 18);
+              spawnRipple(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y, '#fbbf24', 240, 0.45, 5);
+            } else if (ev === 'burn') {
+              spawnParticles(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y, '#f97316', 24);
+              spawnRipple(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y, '#ef4444', 280, 0.5, 5);
+            } else if (
+              ev === 'finisher_end' &&
+              sim.bossCinematic === 'FINISHER' &&
+              level.bossConfig
+            ) {
+              sim.bossCinematic = 'NONE';
+              sim.banners.push({
+                id: sim.nextBannerId++,
+                x: REF_W / 2,
+                y: 420,
+                text: 'HOÀN THÀNH GIAI ĐOẠN 1!',
+                subtext: 'Chuẩn bị giai đoạn 2...',
+                color: '#e2b25c',
+                life: 2.5,
+                maxLife: 2.5,
+              });
+              if (!hasSeenTutorial('TUT18')) {
+                sim.pendingPhase2AfterTut18 = true;
+                enqueueTutorial({ id: 'TUT18' });
+              } else {
+                sim.gameState = 'PHASE_TRANSITION';
+                sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
+              }
+            } else if (ev === 'victory_end' && sim.bossCinematic === 'VICTORY') {
+              sim.bossCinematic = 'NONE';
+              if (!sim.victoryDispatched) {
+                sim.gameState = 'VICTORY';
+                sim.victoryDispatched = true;
+                audioManager.playVictory();
+                const summary = computeVictorySummary();
+                onVictoryRef.current(summary);
+              }
+            }
+          }
+        }
+
+        if (sim.bossCinematic === 'NONE') {
 
         // Handle multi-stroke draw timeouts
         if (sim.activePointerId !== null) {
@@ -879,6 +1056,11 @@ export function BattleArena({
             sim.bossPhaseTime += dt;
 
             if (!sim.bossSequenceUnlocked) {
+              if (!sim.bossOpeningPortalOpen && sim.bossOpeningIndex < phase.openingSummons.length) {
+                sim.bossOpeningPortalOpen = true;
+                playBossAction(sim.bossAnim, 'summon');
+              }
+
               while (
                 sim.bossOpeningIndex < phase.openingSummons.length &&
                 phase.openingSummons[sim.bossOpeningIndex].time <= sim.bossPhaseTime
@@ -891,6 +1073,11 @@ export function BattleArena({
                   spawnEnemyInstance(ev.enemyId, ev.lane, ev.symbols, true, false);
                 }
                 sim.bossOpeningIndex += 1;
+              }
+
+              if (sim.bossOpeningPortalOpen && sim.bossOpeningIndex >= phase.openingSummons.length) {
+                sim.bossOpeningPortalOpen = false;
+                finishBossSummon(sim.bossAnim);
               }
 
               const aliveCount = sim.enemies.filter(
@@ -906,7 +1093,7 @@ export function BattleArena({
                 sim.bossSummonTimer = 0;
                 sim.bossInterruptCount = 0;
                 sim.bossUnlockDialogueTimer = 3.8;
-                spawnRipple(REF_W / 2, 220, '#e2b25c', 180, 0.42, 4);
+                spawnRipple(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y + 40, '#e2b25c', 180, 0.42, 4);
                 sim.banners.push({
                   id: sim.nextBannerId++,
                   x: REF_W / 2,
@@ -927,6 +1114,7 @@ export function BattleArena({
               if (sim.bossSummonTimer >= phase.summonInterval) {
                 sim.bossSummonTimer -= phase.summonInterval;
                 const lanesOrder: (1 | 2 | 3)[] = [1, 2, 3];
+                let spawnedAny = false;
                 for (let i = 0; i < phase.periodicSummonComposition.length; i++) {
                   const currentCount = sim.enemies.filter(
                     (e) => e.state === 'ACTIVE' || e.state === 'SPAWNING'
@@ -938,6 +1126,11 @@ export function BattleArena({
                   const symCount = edef.symbolCountMin;
                   const lane = lanesOrder[i % lanesOrder.length];
                   spawnEnemyInstance(eid, lane, pickRandomSymbols(symCount), true, true);
+                  spawnedAny = true;
+                }
+                if (spawnedAny && sim.bossAttackPhase === 'WAIT') {
+                  playBossAction(sim.bossAnim, 'summon');
+                  sim.bossSummonHoldTimer = 0.65;
                 }
               }
             }
@@ -1011,9 +1204,12 @@ export function BattleArena({
                   }
                   enemy.state = 'KILLED';
                   enemy.stateTimer = edef?.deathDuration ?? 0.5;
+                  enemy.deathProgress = 0;
                   enemy.symbols = [];
-                  spawnParticles(enemy.x, enemy.y, '#fbbf24', 12);
-                  spawnRipple(enemy.x, enemy.y, '#fbbf24', 96, 0.34, 3.5);
+                  enemy.runeLabel.hit();
+                  const cy = getEnemyVisualCenterY(enemy);
+                  spawnParticles(enemy.x, cy, '#fbbf24', 12);
+                  spawnRipple(enemy.x, cy, '#fbbf24', 96, 0.34, 3.5);
                 }
               }
               sim.score += clearScore;
@@ -1071,27 +1267,30 @@ export function BattleArena({
               const symIndex = enemy.symbols.indexOf(symId);
               if (symIndex !== -1) {
                 enemy.symbols.splice(symIndex, 1);
+                enemy.runeLabel.hit(symId);
                 enemy.hitFlash = 0.2;
                 affectedCount += 1;
 
+                const enemyCenterY = getEnemyVisualCenterY(enemy);
                 sim.beams.push({
                   fromX: castOrigin.x,
                   fromY: castOrigin.y,
                   toX: enemy.x,
-                  toY: enemy.y,
+                  toY: enemyCenterY,
                   color: symDef?.color ?? '#e2b25c',
                   life: 0.18,
                   maxLife: 0.18,
                 });
-                spawnParticles(enemy.x, enemy.y, symDef?.color ?? '#e2b25c', 6);
-                spawnRipple(enemy.x, enemy.y, symDef?.color ?? '#e2b25c', 74, 0.28, 3);
+                spawnParticles(enemy.x, enemyCenterY, symDef?.color ?? '#e2b25c', 6);
+                spawnRipple(enemy.x, enemyCenterY, symDef?.color ?? '#e2b25c', 74, 0.28, 3);
 
                 if (enemy.symbols.length === 0) {
                   const edef = ENEMY_MAP.get(enemy.enemyId);
                   enemy.state = 'KILLED';
                   enemy.stateTimer = edef?.deathDuration ?? 0.5;
+                  enemy.deathProgress = 0;
                   killedList.push(enemy);
-                  spawnRipple(enemy.x, enemy.y, symDef?.color ?? '#e2b25c', 102, 0.32, 3.5);
+                  spawnRipple(enemy.x, enemyCenterY, symDef?.color ?? '#e2b25c', 102, 0.32, 3.5);
                 }
               }
             }
@@ -1152,22 +1351,27 @@ export function BattleArena({
                 sim.beams.push({
                   fromX: castOrigin.x,
                   fromY: castOrigin.y,
-                  toX: REF_W / 2,
-                  toY: 200,
+                  toX: BOSS_RENDER_OPTS.x,
+                  toY: BOSS_RENDER_OPTS.y + 20,
                   color: symDef?.color ?? '#e2b25c',
                   life: 0.22,
                   maxLife: 0.22,
                 });
-                spawnParticles(REF_W / 2, 210, symDef?.color ?? '#e2b25c', 12);
-                spawnRipple(REF_W / 2, 210, symDef?.color ?? '#e2b25c', 145, 0.36, 4.5);
-                spawnRipple(REF_W / 2, 340, '#fde68a', 110, 0.3, 3.5);
+                spawnParticles(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y + 20, symDef?.color ?? '#e2b25c', 12);
+                spawnRipple(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y + 20, symDef?.color ?? '#e2b25c', 145, 0.36, 4.5);
+                spawnRipple(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y + 110, '#fde68a', 110, 0.3, 3.5);
 
+                let triggeredInterrupt = false;
                 if (sim.bossAttackPhase === 'TELEGRAPH') {
                   sim.bossInterruptCount += 1;
                   if (sim.bossInterruptCount >= phase.interruptRequiredCount) {
                     sim.bossAttackPhase = 'RECOVERY';
                     sim.bossAttackTimer = 0;
                     sim.bossInterruptCount = 0;
+                    triggeredInterrupt = true;
+                    if (!interruptBossAttack(sim.bossAnim)) {
+                      playBossAction(sim.bossAnim, 'interrupt');
+                    }
                     audioManager.playInterruptSuccess();
                     sim.banners.push({
                       id: sim.nextBannerId++,
@@ -1189,26 +1393,22 @@ export function BattleArena({
                   sim.bossAttackTimer = 0;
                   sim.bossSummonTimer = 0;
                   sim.bossInterruptCount = 0;
+                  sim.bossSummonHoldTimer = 0;
+                  sim.bossOpeningPortalOpen = false;
+                  sim.activePointerId = null;
+                  sim.currentStroke = [];
+                  sim.completedStrokes = [];
+                  sim.pendingCompletedGesture = null;
 
                   if (sim.bossPhaseIndex + 1 < level.bossConfig.phaseCount) {
-                    sim.banners.push({
-                      id: sim.nextBannerId++,
-                      x: REF_W / 2,
-                      y: 420,
-                      text: 'HOÀN THÀNH GIAI ĐOẠN 1!',
-                      subtext: 'Chuẩn bị giai đoạn 2...',
-                      color: '#e2b25c',
-                      life: 2.5,
-                      maxLife: 2.5,
-                    });
-                    if (!hasSeenTutorial('TUT18')) {
-                      sim.pendingPhase2AfterTut18 = true;
-                      enqueueTutorial({ id: 'TUT18' });
-                    } else {
-                      sim.gameState = 'PHASE_TRANSITION';
-                      sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
-                    }
+                    sim.bossCinematic = 'FINISHER';
+                    playBossAction(sim.bossAnim, 'finisher');
+                  } else {
+                    sim.bossCinematic = 'VICTORY';
+                    playBossAction(sim.bossAnim, 'victory');
                   }
+                } else if (!triggeredInterrupt && sim.bossAttackPhase !== 'TELEGRAPH') {
+                  playBossAction(sim.bossAnim, 'hurt');
                 }
               }
             }
@@ -1265,9 +1465,11 @@ export function BattleArena({
           : 1.0;
 
         for (const enemy of sim.enemies) {
+          enemy.runeLabel.update(dt * 1000);
           if (enemy.hitFlash > 0) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
 
           if (enemy.state === 'SPAWNING') {
+            enemy.animTime += dt * 0.85;
             enemy.stateTimer -= dt;
             if (enemy.stateTimer <= 0) {
               enemy.state = 'ACTIVE';
@@ -1288,13 +1490,35 @@ export function BattleArena({
               summonBuff *
               frenzy;
             enemy.y += v * dt;
+            enemy.animTime += dt * Math.max(0.55, ms * frenzy);
           } else if (enemy.state === 'KILLED' || enemy.state === 'CONTACT') {
+            const edef = ENEMY_MAP.get(enemy.enemyId);
             enemy.stateTimer -= dt;
+            if (enemy.state === 'KILLED') {
+              const dur = Math.max(0.01, edef?.deathDuration ?? 0.5);
+              enemy.deathProgress = Math.min(1, Math.max(0, 1 - enemy.stateTimer / dur));
+            }
           }
         }
-        sim.enemies = sim.enemies.filter(
-          (e) => !((e.state === 'KILLED' || e.state === 'CONTACT') && e.stateTimer <= 0)
-        );
+        const remainingEnemies: EnemyInstance[] = [];
+        for (const e of sim.enemies) {
+          if ((e.state === 'KILLED' || e.state === 'CONTACT') && e.stateTimer <= 0) {
+            if (!e.runeLabel.done && e.state === 'KILLED') {
+              const pos = getEnemyRuneLabelTransform(e);
+              sim.dyingRuneLabels.push({
+                label: e.runeLabel,
+                x: pos.x,
+                y: pos.y,
+                scale: pos.scale,
+              });
+            }
+          } else {
+            remainingEnemies.push(e);
+          }
+        }
+        sim.enemies = remainingEnemies;
+        sim.dyingRuneLabels.forEach((d) => d.label.update(dt * 1000));
+        sim.dyingRuneLabels = sim.dyingRuneLabels.filter((d) => !d.label.done);
 
         // ============================================================
         // STEP 6 & 7: Check defense line contact & Boss attack hit
@@ -1334,6 +1558,8 @@ export function BattleArena({
                 sim.bossAttackPhase = 'TELEGRAPH';
                 sim.bossAttackTimer = 0;
                 sim.bossInterruptCount = 0;
+                sim.bossSummonHoldTimer = 0;
+                playBossAction(sim.bossAnim, 'attack', phase.telegraphDuration * 1000);
                 audioManager.playBossTelegraph();
                 if (!hasSeenTutorial('TUT17')) {
                   enqueueTutorial({ id: 'TUT17' });
@@ -1406,8 +1632,13 @@ export function BattleArena({
               markTutorialCompleted('TUT12');
             }
           } else {
-            sim.gameState = 'DEFEAT';
-            audioManager.playDefeat();
+            triggerLamDefeat(sim.lamAnim);
+            sim.defeatAnimTimer = 1.65;
+            sim.activePointerId = null;
+            sim.currentStroke = [];
+            sim.completedStrokes = [];
+            sim.pendingCompletedGesture = null;
+            sim.gameState = 'DEFEAT_ANIM';
           }
         }
 
@@ -1489,9 +1720,9 @@ export function BattleArena({
         }
 
         // ============================================================
-        // STEP 9: Check Victory
+        // STEP 9: Check Victory (Normal levels; Boss triggers via victory_end cinematic)
         // ============================================================
-        if (sim.gameState === 'PLAYING' && sim.spirit > 0) {
+        if (sim.gameState === 'PLAYING' && sim.spirit > 0 && sim.bossCinematic === 'NONE') {
           let won = false;
           if (level.levelType === 'NORMAL' && level.spawnEvents) {
             const aliveCount = sim.enemies.filter(
@@ -1504,15 +1735,6 @@ export function BattleArena({
             ) {
               won = true;
             }
-          } else if (level.levelType === 'BOSS' && level.bossConfig) {
-            const lastPhaseIdx = level.bossConfig.phaseCount - 1;
-            const lastPhase = level.bossConfig.phases[lastPhaseIdx];
-            if (
-              sim.bossPhaseIndex === lastPhaseIdx &&
-              sim.bossSequenceIndex >= lastPhase.sequence.length
-            ) {
-              won = true;
-            }
           }
 
           if (won && !sim.victoryDispatched) {
@@ -1522,6 +1744,7 @@ export function BattleArena({
             const summary = computeVictorySummary();
             onVictoryRef.current(summary);
           }
+        }
         }
       }
 
@@ -1674,6 +1897,7 @@ export function BattleArena({
 
   const canDrawInCurrentState = (): boolean => {
     const sim = simRef.current;
+    if (sim.bossCinematic !== 'NONE') return false;
     if (sim.gameState === 'PLAYING') return true;
     if (sim.gameState === 'TUTORIAL' && sim.activeTutorial) {
       return Boolean(TUTORIAL_MAP.get(sim.activeTutorial.id)?.requiresPractice);
@@ -1691,7 +1915,11 @@ export function BattleArena({
     sim.currentStroke = [pt];
     sim.drawElapsed = 0;
     sim.strokeWaitTimer = 0;
-    if (sim.lamAnim.clip === 'idle' || sim.lamAnim.clip === 'recover') {
+    if (
+      sim.lamAnim.clip === 'idle' ||
+      sim.lamAnim.clip === 'recover' ||
+      sim.lamAnim.clip === 'enter'
+    ) {
       setLamClip(sim.lamAnim, 'raise');
     }
     audioManager.playDrawStart();
@@ -1789,7 +2017,15 @@ export function BattleArena({
                 <span className="font-mono text-sm font-extrabold text-[#faf0dc] tabular-nums">
                   {hud.score.toLocaleString('vi-VN')} đ
                 </span>
-                <span className="text-[11px] font-semibold text-[#e2b25c] tabular-nums">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#e2b25c] tabular-nums">
+                  {resolveImageSrc('item_linhDong') && (
+                    <img
+                      src={resolveImageSrc('item_linhDong')}
+                      alt="Linh Đồng"
+                      referrerPolicy="no-referrer"
+                      className="h-3.5 w-3.5 shrink-0 object-contain"
+                    />
+                  )}
                   +{hud.pendingCoins}
                 </span>
               </div>
@@ -1803,7 +2039,7 @@ export function BattleArena({
               aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-[#0d0a08]/40 text-[#f4ede2]/90 backdrop-blur-md hover:bg-[#1a140f]/65 transition-colors cursor-pointer"
             >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              <DuoIcon name={muted ? 'tat-tieng' : 'am-thanh'} className="h-5 w-5" />
             </button>
             <button
               type="button"
@@ -1811,96 +2047,10 @@ export function BattleArena({
               aria-label="Tạm dừng"
               className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/12 bg-[#0d0a08]/40 text-[#f4ede2]/90 backdrop-blur-md hover:bg-[#1a140f]/65 transition-colors cursor-pointer"
             >
-              <Pause className="h-4 w-4" />
+              <DuoIcon name="tam-dung" className="h-5 w-5" />
             </button>
           </div>
         </div>
-
-        {/* Boss Prominent One-by-One QTE Seal Prompt (Transparent backdrop, high-visibility center focus) */}
-        {hud.bossInfo &&
-          hud.bossInfo.sequenceUnlocked &&
-          hud.bossInfo.sequenceIndex < hud.bossInfo.sequence.length && (
-            <div className="mt-2 flex flex-col items-center gap-2 bg-transparent">
-              <div
-                key={`qte-${hud.bossInfo.phase}-${hud.bossInfo.sequenceIndex}`}
-                className="animate-qte-pop relative flex flex-col items-center gap-1.5"
-              >
-                <span
-                  className={`px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
-                    hud.bossInfo.attackPhase === 'TELEGRAPH'
-                      ? 'text-[#fecaca]'
-                      : 'text-[#fef08a]'
-                  }`}
-                >
-                  {hud.bossInfo.attackPhase === 'TELEGRAPH'
-                    ? `NGẮT ĐÒN BOSS · ${hud.bossInfo.interruptProgress}/${hud.bossInfo.interruptRequired}`
-                    : `PHÁ ẤN BOSS · ${hud.bossInfo.sequenceIndex + 1}/${hud.bossInfo.sequence.length}`}
-                </span>
-
-                <div className="relative flex items-center justify-center">
-                  {/* Expanding pulse ring */}
-                  <div
-                    className={`animate-qte-ring absolute h-20 w-20 rounded-full border-2 ${
-                      hud.bossInfo.attackPhase === 'TELEGRAPH'
-                        ? 'border-[#ef4444]'
-                        : 'border-[#fde047]'
-                    }`}
-                  />
-                  {/* Slowly rotating dashed seal halo */}
-                  <div
-                    className={`animate-spin-slow absolute h-[92px] w-[92px] rounded-full border-2 border-dashed ${
-                      hud.bossInfo.attackPhase === 'TELEGRAPH'
-                        ? 'border-[#f87171]/75'
-                        : 'border-[#f5b942]/70'
-                    }`}
-                  />
-                  {/* Main high-contrast QTE glyph core */}
-                  <div
-                    className={`relative flex h-20 w-20 items-center justify-center rounded-full border-[3px] backdrop-blur-sm transition-colors ${
-                      hud.bossInfo.attackPhase === 'TELEGRAPH'
-                        ? 'border-[#fca5a5] bg-[#2a0707]/60 shadow-[0_0_32px_rgba(239,68,68,0.8)]'
-                        : 'border-[#fde68a] bg-[#120d08]/55 shadow-[0_0_32px_rgba(250,204,21,0.65)]'
-                    }`}
-                  >
-                    <SymbolGlyph
-                      symbolId={hud.bossInfo.sequence[hud.bossInfo.sequenceIndex]}
-                      size={44}
-                      strokeWidth={11}
-                    />
-                  </div>
-                </div>
-
-                {/* Compact progress dots */}
-                <div className="mt-1 flex items-center gap-1.5">
-                  {hud.bossInfo.sequence.map((_, idx) => {
-                    const solved = idx < hud.bossInfo!.sequenceIndex;
-                    const active = idx === hud.bossInfo!.sequenceIndex;
-                    return (
-                      <span
-                        key={idx}
-                        className={`rounded-full transition-all ${
-                          solved
-                            ? 'h-1.5 w-1.5 bg-[#38d9c0]'
-                            : active
-                            ? 'h-2 w-2 bg-[#fde047] shadow-[0_0_8px_rgba(253,224,71,0.9)]'
-                            : 'h-1.5 w-1.5 bg-white/30'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              {hud.bossInfo.attackPhase === 'TELEGRAPH' && (
-                <div className="h-2 w-48 overflow-hidden rounded-full border border-[#fca5a5]/45 bg-[#2a0707]/80 shadow-[0_0_12px_rgba(239,68,68,0.45)]">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#ef4444] to-[#fde047] transition-none"
-                    style={{ width: `${Math.round(hud.bossInfo.telegraphProgress * 100)}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          )}
 
         {/* Active Item Buffs / Multi Kill Toast */}
         {(hud.slowActive || hud.multiKillBanner) && (
@@ -1924,19 +2074,100 @@ export function BattleArena({
         )}
       </div>
 
+      {/* Boss Prominent One-by-One QTE Seal Prompt (Positioned cleanly below Xương Cuồng's face) */}
+      {hud.bossInfo &&
+        hud.bossInfo.sequenceUnlocked &&
+        hud.bossInfo.sequenceIndex < hud.bossInfo.sequence.length && (
+          <div className="pointer-events-none absolute inset-x-0 top-[23.5%] flex flex-col items-center gap-2 bg-transparent">
+            <div
+              key={`qte-${hud.bossInfo.phase}-${hud.bossInfo.sequenceIndex}`}
+              className="animate-qte-pop relative flex flex-col items-center gap-1.5"
+            >
+              <span
+                className={`px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] ${
+                  hud.bossInfo.attackPhase === 'TELEGRAPH'
+                    ? 'text-[#fecaca]'
+                    : 'text-[#fef08a]'
+                }`}
+              >
+                {hud.bossInfo.attackPhase === 'TELEGRAPH'
+                  ? `NGẮT ĐÒN BOSS · ${hud.bossInfo.interruptProgress}/${hud.bossInfo.interruptRequired}`
+                  : `PHÁ ẤN BOSS · ${hud.bossInfo.sequenceIndex + 1}/${hud.bossInfo.sequence.length}`}
+              </span>
+
+              <div className="relative flex items-center justify-center">
+                {/* Expanding pulse ring */}
+                <div
+                  className={`animate-qte-ring absolute h-20 w-20 rounded-full border-2 ${
+                    hud.bossInfo.attackPhase === 'TELEGRAPH'
+                      ? 'border-[#ef4444]'
+                      : 'border-[#fde047]'
+                  }`}
+                />
+                {/* Slowly rotating dashed seal halo */}
+                <div
+                  className={`animate-spin-slow absolute h-[92px] w-[92px] rounded-full border-2 border-dashed ${
+                    hud.bossInfo.attackPhase === 'TELEGRAPH'
+                      ? 'border-[#f87171]/75'
+                      : 'border-[#f5b942]/70'
+                  }`}
+                />
+                {/* Main high-contrast QTE glyph core */}
+                <div
+                  className={`relative flex h-20 w-20 items-center justify-center rounded-full border-[3px] backdrop-blur-sm transition-colors ${
+                    hud.bossInfo.attackPhase === 'TELEGRAPH'
+                      ? 'border-[#fca5a5] bg-[#2a0707]/60 shadow-[0_0_32px_rgba(239,68,68,0.8)]'
+                      : 'border-[#fde68a] bg-[#120d08]/55 shadow-[0_0_32px_rgba(250,204,21,0.65)]'
+                  }`}
+                >
+                  <SymbolGlyph
+                    symbolId={hud.bossInfo.sequence[hud.bossInfo.sequenceIndex]}
+                    size={44}
+                    strokeWidth={11}
+                  />
+                </div>
+              </div>
+
+              {/* Compact progress dots */}
+              <div className="mt-1 flex items-center gap-1.5">
+                {hud.bossInfo.sequence.map((_, idx) => {
+                  const solved = idx < hud.bossInfo!.sequenceIndex;
+                  const active = idx === hud.bossInfo!.sequenceIndex;
+                  return (
+                    <span
+                      key={idx}
+                      className={`rounded-full transition-all ${
+                        solved
+                          ? 'h-1.5 w-1.5 bg-[#38d9c0]'
+                          : active
+                          ? 'h-2 w-2 bg-[#fde047] shadow-[0_0_8px_rgba(253,224,71,0.9)]'
+                          : 'h-1.5 w-1.5 bg-white/30'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            {hud.bossInfo.attackPhase === 'TELEGRAPH' && (
+              <div className="h-2 w-48 overflow-hidden rounded-full border border-[#fca5a5]/45 bg-[#2a0707]/80 shadow-[0_0_12px_rgba(239,68,68,0.45)]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#ef4444] to-[#fde047] transition-none"
+                  style={{ width: `${Math.round(hud.bossInfo.telegraphProgress * 100)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
       {/* Left Vertical Spirit Gauge (Outside Lane 1) */}
       <div
         aria-label={`Linh lực ${hud.spirit}/${hud.maxSpirit}`}
         className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 rounded-2xl border border-[#38d9c0]/25 bg-[#0d0a08]/40 px-1.5 py-2 backdrop-blur-md"
       >
-        <Shield
-          className={`h-3.5 w-3.5 ${
-            hud.immunityActive
-              ? 'text-[#5eead4]'
-              : spiritPct > 40
-              ? 'text-[#38d9c0]'
-              : 'text-[#f87171]'
-          }`}
+        <DuoIcon
+          name="linh-luc"
+          className={`h-4 w-4 ${hud.immunityActive ? 'animate-pulse' : ''}`}
         />
         <div className="relative h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
           <div
@@ -1973,11 +2204,10 @@ export function BattleArena({
             : 'border-[#d4a24c]/25 bg-[#0d0a08]/40'
         }`}
       >
-        <Zap
-          className={`h-3.5 w-3.5 ${
-            hud.fever >= 100 && !hud.feverLocked
-              ? 'text-[#fde047] animate-pulse'
-              : 'text-[#f5b942]'
+        <DuoIcon
+          name="combo"
+          className={`h-4 w-4 ${
+            hud.fever >= 100 && !hud.feverLocked ? 'animate-pulse' : ''
           }`}
         />
         <div className="relative h-36 w-2.5 overflow-hidden rounded-full bg-black/55 border border-white/10">
@@ -2009,22 +2239,32 @@ export function BattleArena({
       {/* Unobstructed Character Dialogue Strip (Below Trống Đồng, Above Rune Dock) */}
       {hud.dialogue && hud.gameState === 'PLAYING' && (
         <div className="pointer-events-none absolute inset-x-3 bottom-[62px] flex justify-center">
-          <div className="w-full max-w-[356px] rounded-xl border border-white/12 bg-[#0d0a08]/58 px-3 py-1.5 backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.42)]">
-            <div className="flex items-start gap-2">
-              <span
-                className={`mt-0.5 shrink-0 text-[10px] font-extrabold uppercase tracking-wide ${
-                  hud.dialogue.accent === 'jade'
-                    ? 'text-[#38d9c0]'
-                    : hud.dialogue.accent === 'crimson'
-                    ? 'text-[#f87171]'
-                    : 'text-[#f3cf7a]'
-                }`}
-              >
-                {hud.dialogue.speaker}:
-              </span>
-              <p className="text-[11px] font-medium leading-snug text-[#f4ede2]">
-                {hud.dialogue.text}
-              </p>
+          <div className="w-full max-w-[356px] rounded-xl border border-white/12 bg-[#0d0a08]/64 px-3 py-1.5 backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.42)]">
+            <div className="flex items-center gap-2.5">
+              {hud.dialogue.speaker === 'Lam' && (
+                <img
+                  src={PLAYER_AVATARS[saveState.avatarGender ?? 'male']}
+                  alt="Lam"
+                  draggable={false}
+                  className="h-8 w-8 shrink-0 rounded-lg border border-[#38d9c0]/55 object-cover"
+                />
+              )}
+              <div className="min-w-0 flex-1 flex items-start gap-1.5">
+                <span
+                  className={`mt-0.5 shrink-0 text-[10px] font-extrabold uppercase tracking-wide ${
+                    hud.dialogue.accent === 'jade'
+                      ? 'text-[#38d9c0]'
+                      : hud.dialogue.accent === 'crimson'
+                      ? 'text-[#f87171]'
+                      : 'text-[#f3cf7a]'
+                  }`}
+                >
+                  {hud.dialogue.speaker}:
+                </span>
+                <p className="text-[11px] font-medium leading-snug text-[#f4ede2]">
+                  {hud.dialogue.text}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -2032,14 +2272,14 @@ export function BattleArena({
 
       {/* Bottom Compact Translucent Rune Dock & Support Skill Trigger */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 flex items-end justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-[#0d0a08]/36 px-2 py-1 backdrop-blur-md">
+        <div className="pointer-events-auto flex max-w-[calc(100%-166px)] items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/10 bg-[#0d0a08]/42 px-2 py-1 backdrop-blur-md">
           {level.allowedSymbols.map((symId) => {
             const sym = getEffectiveSymbol(symId);
             if (!sym) return null;
             return (
-              <div key={symId} className="flex flex-col items-center gap-0.5 px-1">
+              <div key={symId} className="flex shrink-0 flex-col items-center gap-0.5 px-1.5">
                 <SymbolGlyph symbolId={symId} size={18} strokeWidth={10} />
-                <span className="text-[9px] font-medium text-[#cbbda6]/90">{sym.displayName}</span>
+                <span className="text-[9px] font-medium whitespace-nowrap text-[#cbbda6]/90">{sym.displayName}</span>
               </div>
             );
           })}
@@ -2063,10 +2303,10 @@ export function BattleArena({
                   src={itemIconSrc}
                   alt={equippedItem.displayName}
                   referrerPolicy="no-referrer"
-                  className="h-5 w-5 shrink-0 rounded object-contain"
+                  className="h-7 w-7 shrink-0 rounded object-contain"
                 />
               ) : (
-                <Sparkles className={`h-4 w-4 shrink-0 ${itemReady ? 'text-[#191106]' : 'text-[#d4a24c]/75'}`} />
+                <DuoIcon name="vat-pham" className="h-5 w-5" />
               )}
               <div className="flex flex-col leading-tight">
                 <span className="text-[11px] font-extrabold whitespace-nowrap">
@@ -2133,8 +2373,9 @@ export function BattleArena({
               <button
                 type="button"
                 onClick={handlePauseToggle}
-                className="game-btn-gold w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
+                className="game-btn-gold w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
               >
+                <DuoIcon name="tiep-tuc" className="h-4 w-4" />
                 Tiếp Tục Chiến Đấu
               </button>
               <button
@@ -2142,7 +2383,7 @@ export function BattleArena({
                 onClick={() => setShowCodex(true)}
                 className="game-btn-jade w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
               >
-                <BookOpen className="h-4 w-4" />
+                <DuoIcon name="huong-dan" className="h-4 w-4" />
                 Hướng Dẫn Chơi
               </button>
               <button
@@ -2150,14 +2391,15 @@ export function BattleArena({
                 onClick={onRestartLevel}
                 className="game-btn-wood w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-bold text-[#f4ede2] flex items-center justify-center gap-2 cursor-pointer"
               >
-                <RotateCcw className="h-4 w-4" />
+                <DuoIcon name="choi-lai" className="h-4 w-4" />
                 Chơi Lại Màn
               </button>
               <button
                 type="button"
                 onClick={onExitToMenu}
-                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] cursor-pointer"
+                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] flex items-center justify-center gap-2 cursor-pointer"
               >
+                <DuoIcon name="thoat-man" className="h-4 w-4" />
                 Thoát Ra Bản Đồ
               </button>
             </div>
@@ -2177,6 +2419,14 @@ export function BattleArena({
       {hud.gameState === 'REVIVE_PROMPT' && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/88 backdrop-blur-xs p-6">
           <div className="game-panel w-full max-w-xs rounded-2xl border-[#38d9c0]/45 p-6 text-center">
+            {resolveImageSrc('item_IT04') && (
+              <img
+                src={resolveImageSrc('item_IT04')}
+                alt="Hồi Mạch Ngọc"
+                referrerPolicy="no-referrer"
+                className="mx-auto mb-2 h-16 w-16 object-contain drop-shadow-[0_0_18px_rgba(56,217,192,0.45)]"
+              />
+            )}
             <h2 className="font-display text-3xl font-bold text-[#faf0dc]">
               Hồi Mạch Ngọc
             </h2>
@@ -2208,44 +2458,66 @@ export function BattleArena({
 
       {/* UI10 DEFEAT MODAL */}
       {hud.gameState === 'DEFEAT' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/88 backdrop-blur-xs p-6">
-          <div className="game-panel w-full max-w-xs rounded-2xl border-[#ef4444]/45 p-6 text-center">
-            <p className="text-xs font-bold text-[#f87171]">Linh Lực Đã Cạn</p>
-            <h2 className="mt-1 font-display text-3xl font-bold text-[#faf0dc]">
-              Thất Bại
-            </h2>
-            <p className="mt-2 text-sm text-[#cbbda6]">
-              Điểm đạt được: <span className="font-mono font-bold text-[#faf0dc] tabular-nums">{hud.score.toLocaleString('vi-VN')}</span>.
-              Linh Đồng trong trận chưa thắng sẽ không được cộng vào ví.
+        <div className="absolute inset-0 flex flex-col items-center justify-between overflow-y-auto bg-[#050403]/94 backdrop-blur-xs p-5 text-[#f4ede2]">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(circle_at_50%_24%,rgba(239,68,68,0.18),transparent_70%)]" />
+
+          <div className="relative z-10 flex w-full flex-col items-center text-center">
+            <div className="relative w-full max-w-[320px] aspect-[7/5] overflow-hidden rounded-2xl bg-black">
+              <video
+                src="/assets/final/end-game/defeat.mp4"
+                autoPlay
+                loop
+                muted
+                playsInline
+                aria-label="Thất Bại"
+                className="h-full w-full object-contain mix-blend-screen"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,transparent_54%,#050403_98%)]" />
+            </div>
+
+            <h2 className="sr-only">Thất Bại</h2>
+            <p className="-mt-1 text-xs font-bold tracking-wider text-[#f87171]">
+              Linh Lực Đã Cạn
+            </p>
+            <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#cbbda6]">
+              Điểm đạt được:{' '}
+              <span className="font-mono font-bold text-[#faf0dc] tabular-nums">
+                {hud.score.toLocaleString('vi-VN')}
+              </span>
+              . Linh Đồng trong trận chưa thắng sẽ không được cộng vào ví.
             </p>
             {level.levelType === 'BOSS' && saveState.currentCheckpoint && (
-              <p className="mt-2 text-xs text-[#d4a24c]">
+              <p className="mt-1.5 text-xs font-medium text-[#d4a24c]">
                 Checkpoint Long Mạch vẫn được giữ nguyên.
               </p>
             )}
-            <div className="mt-5 flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={onRestartLevel}
-                className="game-btn-crimson w-full min-h-[48px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
-              >
-                Thử Lại Màn Này
-              </button>
-              <button
-                type="button"
-                onClick={onOpenShop}
-                className="game-btn-gold w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
-              >
-                Ghé Tiệm Mộc Lan
-              </button>
-              <button
-                type="button"
-                onClick={onExitToMenu}
-                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] cursor-pointer"
-              >
-                Quay Về Bản Đồ
-              </button>
-            </div>
+          </div>
+
+          <div className="relative z-10 mt-3 flex w-full max-w-xs flex-col gap-2">
+            <button
+              type="button"
+              onClick={onRestartLevel}
+              className="game-btn-crimson w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <DuoIcon name="choi-lai" className="h-4 w-4" />
+              Thử Lại Màn Này
+            </button>
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="game-btn-gold w-full min-h-[44px] rounded-xl px-4 py-2 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <DuoIcon name="cua-hang" className="h-4 w-4" />
+              Ghé Tiệm Mộc Lan
+            </button>
+            <button
+              type="button"
+              onClick={onExitToMenu}
+              className="game-btn-wood w-full min-h-[42px] rounded-xl px-4 py-2 text-sm font-medium text-[#cbbda6] flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <DuoIcon name="quay-lai" className="h-4 w-4" />
+              Quay Về Bản Đồ
+            </button>
           </div>
         </div>
       )}
@@ -2270,6 +2542,7 @@ function renderArena(
     lamCastTimer: number;
     lamAnim: LamAnimState;
     enemies: EnemyInstance[];
+    dyingRuneLabels: { label: RuneLabelInstance; x: number; y: number; scale: number }[];
     particles: Particle[];
     banners: FloatingBanner[];
     beams: CastBeam[];
@@ -2282,6 +2555,7 @@ function renderArena(
     bossSequenceUnlocked: boolean;
     bossAttackPhase: BossAttackPhase;
     bossHitFlash: number;
+    bossAnim: BossAnimState;
     activeTutorial: TutorialQueueItem | null;
     tutorialAnimTime: number;
   },
@@ -2366,23 +2640,10 @@ function renderArena(
   }
   ctx.restore();
 
-  // Boss canopy / Xương Cuồng sprite or procedural silhouette at top
+  // Boss canopy / Xương Cuồng animated atlas OR procedural fallback while loading
   if (level.levelType === 'BOSS') {
     ctx.save();
-    const customBoss = getLoadedImage('bossXuongCuong');
-    if (customBoss) {
-      if (isTelegraph) {
-        ctx.shadowColor = '#ef4444';
-        ctx.shadowBlur = 32;
-      }
-      ctx.drawImage(customBoss, REF_W / 2 - 140, 110, 280, 220);
-      if (sim.bossHitFlash > 0) {
-        ctx.fillStyle = 'rgba(255,255,255,0.4)';
-        ctx.beginPath();
-        ctx.arc(REF_W / 2, 220, 110, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else {
+    if (!drawBossLayers(ctx, sim.bossAnim, BOSS_RENDER_OPTS, 'boss')) {
       const bossColor =
         sim.bossHitFlash > 0
           ? '#fde68a'
@@ -2495,8 +2756,11 @@ function renderArena(
     ctx.fill();
   }
 
+  const bossHandlesLam =
+    level.levelType === 'BOSS' && isBossSceneDrawingLam(sim.bossAnim);
+
   // Lam (Protagonist) casting aura (subtle)
-  if (sim.lamCastTimer > 0) {
+  if (sim.lamCastTimer > 0 && !bossHandlesLam) {
     ctx.strokeStyle = '#38d9c0';
     ctx.lineWidth = 3.5;
     ctx.globalAlpha = (sim.lamCastTimer / 0.45) * 0.5;
@@ -2506,30 +2770,34 @@ function renderArena(
     ctx.globalAlpha = 1;
   }
 
-  // Lam custom single-image override OR 5-clip animated spritesheet
-  const customLam = getLoadedImage('heroLam');
-  if (customLam) {
-    ctx.drawImage(customLam, REF_W / 2 - 58, DEFENSE_Y + 26, 116, 116);
+  // Lam custom single-image override OR 5-clip animated spritesheet (hidden during Boss finisher/victory because Lam V9 is inside those clips)
+  if (bossHandlesLam) {
+    drawBossLayers(ctx, sim.bossAnim, BOSS_RENDER_OPTS, 'overlay');
   } else {
-    const drewSheet = drawLamSprite(
-      ctx,
-      sim.lamAnim,
-      LAM_ANCHOR_X,
-      LAM_ANCHOR_Y,
-      LAM_DRAW_SIZE
-    );
-    if (!drewSheet) {
-      ctx.fillStyle = '#38d9c0';
-      ctx.beginPath();
-      ctx.arc(REF_W / 2, DEFENSE_Y + 70, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#0f766e';
-      ctx.beginPath();
-      ctx.moveTo(REF_W / 2 - 30, DEFENSE_Y + 128);
-      ctx.lineTo(REF_W / 2, DEFENSE_Y + 84);
-      ctx.lineTo(REF_W / 2 + 30, DEFENSE_Y + 128);
-      ctx.closePath();
-      ctx.fill();
+    const customLam = getLoadedImage('heroLam');
+    if (customLam) {
+      ctx.drawImage(customLam, REF_W / 2 - 58, DEFENSE_Y + 26, 116, 116);
+    } else {
+      const drewSheet = drawLamSprite(
+        ctx,
+        sim.lamAnim,
+        LAM_ANCHOR_X,
+        LAM_ANCHOR_Y,
+        LAM_DRAW_SIZE
+      );
+      if (!drewSheet) {
+        ctx.fillStyle = '#38d9c0';
+        ctx.beginPath();
+        ctx.arc(REF_W / 2, DEFENSE_Y + 70, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f766e';
+        ctx.beginPath();
+        ctx.moveTo(REF_W / 2 - 30, DEFENSE_Y + 128);
+        ctx.lineTo(REF_W / 2, DEFENSE_Y + 84);
+        ctx.lineTo(REF_W / 2 + 30, DEFENSE_Y + 128);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
   }
   ctx.restore();
@@ -2571,16 +2839,31 @@ function renderArena(
     const edef = ENEMY_MAP.get(enemy.enemyId);
     if (!edef) continue;
 
+    const sheetSpec = getEnemySheetSpec(enemy.enemyId);
+    const isAnimatedSheet = Boolean(sheetSpec && hasEnemySheet(enemy.enemyId));
+    const customSprite = !isAnimatedSheet
+      ? getLoadedImage(`enemy_${enemy.enemyId}` as ImageSlotKey)
+      : null;
+
     ctx.save();
     let scale = 1;
     let alpha = 1;
     if (enemy.state === 'SPAWNING') {
       const p = 1 - enemy.stateTimer / Math.max(0.01, edef.spawnDuration);
-      scale = 0.4 + 0.6 * p;
+      scale = 0.45 + 0.55 * p;
       alpha = p;
-    } else if (enemy.state === 'KILLED' || enemy.state === 'CONTACT') {
+    } else if (enemy.state === 'KILLED') {
       const p = enemy.stateTimer / Math.max(0.01, edef.deathDuration);
-      scale = enemy.state === 'KILLED' ? 1 + (1 - p) * 0.45 : 0.7 * p;
+      if (isAnimatedSheet) {
+        scale = 1;
+        alpha = p < 0.12 ? Math.max(0, p / 0.12) : 1;
+      } else {
+        scale = 1 + (1 - p) * 0.45;
+        alpha = Math.max(0, p);
+      }
+    } else if (enemy.state === 'CONTACT') {
+      const p = enemy.stateTimer / Math.max(0.01, edef.contactDuration);
+      scale = isAnimatedSheet ? 0.72 + 0.28 * p : 0.7 * p;
       alpha = Math.max(0, p);
     }
 
@@ -2588,8 +2871,16 @@ function renderArena(
     ctx.scale(scale, scale);
     ctx.globalAlpha = alpha;
 
-    const customSprite = getLoadedImage(`enemy_${enemy.enemyId}` as ImageSlotKey);
-    if (customSprite) {
+    let drewAnimated = false;
+    if (isAnimatedSheet) {
+      drewAnimated = drawEnemySprite(ctx, {
+        enemyId: enemy.enemyId,
+        clip: enemy.state === 'KILLED' ? 'death' : 'move',
+        animTimeSec: enemy.animTime,
+        deathProgress: enemy.deathProgress,
+        hitFlashAlpha: enemy.hitFlash > 0 ? Math.min(1, enemy.hitFlash / 0.2) : 0,
+      });
+    } else if (customSprite) {
       const sprSize = enemy.enemyId === 'EN03' ? 124 : 104;
       ctx.drawImage(customSprite, -sprSize / 2, -sprSize / 2, sprSize, sprSize);
       if (enemy.hitFlash > 0) {
@@ -2598,7 +2889,9 @@ function renderArena(
         ctx.arc(0, 0, sprSize * 0.42, 0, Math.PI * 2);
         ctx.fill();
       }
-    } else {
+    }
+
+    if (!customSprite && !drewAnimated) {
       const bodyColor =
         enemy.hitFlash > 0
           ? '#ffffff'
@@ -2630,57 +2923,37 @@ function renderArena(
       ctx.fill();
     }
 
-    // Enemy name label below (subtle & compact)
-    ctx.fillStyle = 'rgba(244, 237, 226, 0.62)';
-    ctx.font = '500 18px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(edef.displayName, 0, 58);
-
-    // Symbol medallions above enemy (clean translucent backing)
-    const symCount = enemy.symbols.length;
-    const spacing = 78;
-    const startX = -((symCount - 1) * spacing) / 2;
-    enemy.symbols.forEach((symId, idx) => {
-      const symDef = getEffectiveSymbol(symId);
-      if (!symDef) return;
-      const sx = startX + idx * spacing;
-      const sy = -90;
-
-      ctx.fillStyle = 'rgba(18, 14, 10, 0.78)';
-      ctx.strokeStyle = symDef.color;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 31, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      const customSymImg = getLoadedImage(`sym_${symId}` as ImageSlotKey);
-      if (customSymImg) {
-        ctx.drawImage(customSymImg, sx - 20, sy - 20, 40, 40);
-      } else {
-        ctx.save();
-        ctx.translate(sx - 20, sy - 20);
-        ctx.strokeStyle = symDef.color;
-        ctx.lineWidth = 6;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        const firstTemplate = symDef.gestureTemplates[0];
-        if (firstTemplate) {
-          for (const stroke of firstTemplate) {
-            if (stroke.length < 2) continue;
-            ctx.beginPath();
-            ctx.moveTo(stroke[0].x * 40, stroke[0].y * 40);
-            for (let p = 1; p < stroke.length; p++) {
-              ctx.lineTo(stroke[p].x * 40, stroke[p].y * 40);
-            }
-            ctx.stroke();
-          }
-        }
-        ctx.restore();
-      }
-    });
+    // Enemy name label below (hidden once killed so death animation stays crisp)
+    if (enemy.state !== 'KILLED') {
+      ctx.fillStyle = 'rgba(244, 237, 226, 0.72)';
+      ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(edef.displayName, 0, drewAnimated ? 24 : 58);
+    }
 
     ctx.restore();
+  }
+
+  // Khung lam ngọc V3 rune nameplates + golden burn & jade vanish FX above enemies
+  for (const enemy of sim.enemies) {
+    if (enemy.runeLabel.done) continue;
+    const pos = getEnemyRuneLabelTransform(enemy);
+    const edef = ENEMY_MAP.get(enemy.enemyId);
+    let labelAlpha = 1;
+    if (enemy.state === 'SPAWNING' && edef) {
+      labelAlpha = Math.max(0.25, 1 - enemy.stateTimer / Math.max(0.01, edef.spawnDuration));
+    } else if (enemy.state === 'CONTACT' && edef) {
+      labelAlpha = Math.max(0, enemy.stateTimer / Math.max(0.01, edef.contactDuration));
+    }
+    ctx.save();
+    ctx.globalAlpha = labelAlpha;
+    enemy.runeLabel.draw(ctx, pos.x, pos.y, pos.scale);
+    ctx.restore();
+  }
+  for (const dying of sim.dyingRuneLabels) {
+    if (!dying.label.done) {
+      dying.label.draw(ctx, dying.x, dying.y, dying.scale);
+    }
   }
 
   // Expanding crisp ripple rings (impact / skill / defense shock)
@@ -2785,8 +3058,9 @@ function renderArena(
       ctx.beginPath();
       ctx.rect(0, 0, REF_W, REF_H);
       for (const se of spotEnemies) {
-        const spotY = se.y - 42;
-        const spotR = se.enemyId === 'EN03' ? 148 : 122;
+        const spec = getEnemySheetSpec(se.enemyId);
+        const spotY = spec ? se.y + spec.bodyCenterOffsetY - 32 : se.y - 42;
+        const spotR = spec ? spec.spotlightRadius : se.enemyId === 'EN03' ? 148 : 122;
         ctx.moveTo(se.x + spotR, spotY);
         ctx.arc(se.x, spotY, spotR, 0, Math.PI * 2, true);
       }
@@ -2795,8 +3069,9 @@ function renderArena(
       // Glowing spotlight rings around each highlighted enemy
       const pulse = 0.72 + Math.sin(sim.tutorialAnimTime * 5) * 0.25;
       for (const se of spotEnemies) {
-        const spotY = se.y - 42;
-        const spotR = se.enemyId === 'EN03' ? 150 : 124;
+        const spec = getEnemySheetSpec(se.enemyId);
+        const spotY = spec ? se.y + spec.bodyCenterOffsetY - 32 : se.y - 42;
+        const spotR = (spec ? spec.spotlightRadius : se.enemyId === 'EN03' ? 148 : 122) + 2;
         ctx.strokeStyle =
           sim.activeTutorial.id === 'TUT08'
             ? `rgba(249, 115, 22, ${pulse})`

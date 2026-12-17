@@ -1,0 +1,13 @@
+node_modules
+dist
+dev-dist
+.git
+.aistudio
+final-asset
+android
+.tools
+*.apk
+*.log
+.env
+.env.*
+!.env.example

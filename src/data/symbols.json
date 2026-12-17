@@ -1,15 +1,15 @@
 [
   {
     "symbolId": "SYM_01",
-    "codeName": "A",
+    "codeName": "∧",
     "displayName": "Sơn Ấn",
     "meaning": "Đỉnh núi Tản Viên",
     "color": "#e2b25c",
-    "difficulty": "Easy",
+    "difficulty": "Medium",
     "strokeCount": 1,
     "minStrokes": 1,
     "maxStrokes": 1,
-    "recognitionThreshold": 0.80,
+    "recognitionThreshold": 0.78,
     "directionSensitive": false,
     "strokeOrderSensitive": false,
     "spawnWeight": 1.0,
@@ -32,7 +32,7 @@
   },
   {
     "symbolId": "SYM_02",
-    "codeName": "B",
+    "codeName": "○",
     "displayName": "Nhật Ấn",
     "meaning": "Mặt trời Trống Đồng",
     "color": "#38d9c0",
@@ -40,7 +40,7 @@
     "strokeCount": 1,
     "minStrokes": 1,
     "maxStrokes": 1,
-    "recognitionThreshold": 0.80,
+    "recognitionThreshold": 0.78,
     "directionSensitive": false,
     "strokeOrderSensitive": false,
     "spawnWeight": 1.0,
@@ -69,11 +69,11 @@
   },
   {
     "symbolId": "SYM_03",
-    "codeName": "C",
+    "codeName": "Z",
     "displayName": "Lôi Ấn",
     "meaning": "Tia sét Lạc Long",
     "color": "#fb923c",
-    "difficulty": "Easy",
+    "difficulty": "Hard",
     "strokeCount": 1,
     "minStrokes": 1,
     "maxStrokes": 1,
@@ -127,68 +127,352 @@
         { "x": 0.84, "y": 0.22 },
         { "x": 0.62, "y": 0.16 },
         { "x": 0.16, "y": 0.20 }
-      ]],
-      [[
-        { "x": 0.22, "y": 0.18 },
-        { "x": 0.64, "y": 0.18 },
-        { "x": 0.14, "y": 0.82 },
-        { "x": 0.86, "y": 0.82 }
-      ]],
-      [[
-        { "x": 0.14, "y": 0.18 },
-        { "x": 0.86, "y": 0.18 },
-        { "x": 0.36, "y": 0.82 },
-        { "x": 0.78, "y": 0.82 }
-      ]],
-      [[
-        { "x": 0.86, "y": 0.82 },
-        { "x": 0.14, "y": 0.82 },
-        { "x": 0.64, "y": 0.18 },
-        { "x": 0.22, "y": 0.18 }
-      ]],
-      [[
-        { "x": 0.78, "y": 0.82 },
-        { "x": 0.36, "y": 0.82 },
-        { "x": 0.86, "y": 0.18 },
-        { "x": 0.14, "y": 0.18 }
       ]]
     ]
   },
   {
     "symbolId": "SYM_04",
-    "codeName": "D",
-    "displayName": "Phong Ấn",
-    "meaning": "Chữ Thập Trấn Yểm",
+    "codeName": "V",
+    "displayName": "Cốc Ấn",
+    "meaning": "Thung lũng tụ khí",
     "color": "#f472b6",
     "difficulty": "Medium",
-    "strokeCount": 2,
+    "strokeCount": 1,
     "minStrokes": 1,
-    "maxStrokes": 2,
-    "recognitionThreshold": 0.80,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.78,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 1.0,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 18 20 L 50 82 L 82 20"],
+    "guideHint": "Vẽ một nét chữ V chụm đáy nhọn xuống dưới",
+    "gestureTemplates": [
+      [[
+        { "x": 0.15, "y": 0.15 },
+        { "x": 0.50, "y": 0.85 },
+        { "x": 0.85, "y": 0.15 }
+      ]],
+      [[
+        { "x": 0.85, "y": 0.15 },
+        { "x": 0.50, "y": 0.85 },
+        { "x": 0.15, "y": 0.15 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_05",
+    "codeName": "|",
+    "displayName": "Trụ Ấn",
+    "meaning": "Trụ trời vững chãi",
+    "color": "#93c5fd",
+    "difficulty": "Easy",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.76,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 1.0,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 50 15 L 50 85"],
+    "guideHint": "Kéo một nét thẳng đứng (|)",
+    "gestureTemplates": [
+      [[
+        { "x": 0.50, "y": 0.15 },
+        { "x": 0.50, "y": 0.50 },
+        { "x": 0.50, "y": 0.85 }
+      ]],
+      [[
+        { "x": 0.50, "y": 0.85 },
+        { "x": 0.50, "y": 0.50 },
+        { "x": 0.50, "y": 0.15 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_06",
+    "codeName": "—",
+    "displayName": "Hoành Ấn",
+    "meaning": "Đường chân trời Lạc Việt",
+    "color": "#a3e635",
+    "difficulty": "Easy",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.76,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 1.0,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 15 50 L 85 50"],
+    "guideHint": "Kéo một nét gạch ngang dứt khoát (—)",
+    "gestureTemplates": [
+      [[
+        { "x": 0.15, "y": 0.50 },
+        { "x": 0.50, "y": 0.50 },
+        { "x": 0.85, "y": 0.50 }
+      ]],
+      [[
+        { "x": 0.85, "y": 0.50 },
+        { "x": 0.50, "y": 0.50 },
+        { "x": 0.15, "y": 0.50 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_07",
+    "codeName": "L",
+    "displayName": "Giác Ấn",
+    "meaning": "Góc thành Cổ Loa",
+    "color": "#fde047",
+    "difficulty": "Easy",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.76,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 1.0,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 30 16 L 26 84 L 78 74"],
+    "guideHint": "Kéo thẳng xuống rồi rẽ ngang sang phải (L)",
+    "gestureTemplates": [
+      [[
+        { "x": 0.28, "y": 0.15 },
+        { "x": 0.24, "y": 0.84 },
+        { "x": 0.80, "y": 0.76 }
+      ]],
+      [[
+        { "x": 0.25, "y": 0.15 },
+        { "x": 0.25, "y": 0.85 },
+        { "x": 0.82, "y": 0.85 }
+      ]],
+      [[
+        { "x": 0.80, "y": 0.76 },
+        { "x": 0.24, "y": 0.84 },
+        { "x": 0.28, "y": 0.15 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_08",
+    "codeName": ">",
+    "displayName": "Đông Ấn",
+    "meaning": "Mũi tên tiến về Đông",
+    "color": "#f59e0b",
+    "difficulty": "Medium",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.78,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 1.0,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 22 18 L 82 50 L 22 82"],
+    "guideHint": "Vẽ mũi nhọn hướng sang phải (>)",
+    "gestureTemplates": [
+      [[
+        { "x": 0.22, "y": 0.18 },
+        { "x": 0.82, "y": 0.50 },
+        { "x": 0.22, "y": 0.82 }
+      ]],
+      [[
+        { "x": 0.22, "y": 0.82 },
+        { "x": 0.82, "y": 0.50 },
+        { "x": 0.22, "y": 0.18 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_09",
+    "codeName": "<",
+    "displayName": "Tây Ấn",
+    "meaning": "Mũi tên chắn tà hướng Tây",
+    "color": "#2dd4bf",
+    "difficulty": "Medium",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.78,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 1.0,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 78 18 L 18 50 L 78 82"],
+    "guideHint": "Vẽ mũi nhọn hướng sang trái (<)",
+    "gestureTemplates": [
+      [[
+        { "x": 0.78, "y": 0.18 },
+        { "x": 0.18, "y": 0.50 },
+        { "x": 0.78, "y": 0.82 }
+      ]],
+      [[
+        { "x": 0.78, "y": 0.82 },
+        { "x": 0.18, "y": 0.50 },
+        { "x": 0.78, "y": 0.18 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_10",
+    "codeName": "W",
+    "displayName": "Thủy Ấn",
+    "meaning": "Ngọn sóng sông Hồng",
+    "color": "#60a5fa",
+    "difficulty": "Hard",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.72,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 0.9,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 15 24 L 34 78 L 50 38 L 66 78 L 85 24"],
+    "guideHint": "Vẽ nét lượn hai đáy chữ W liên tục",
+    "gestureTemplates": [
+      [[
+        { "x": 0.15, "y": 0.22 },
+        { "x": 0.34, "y": 0.80 },
+        { "x": 0.50, "y": 0.36 },
+        { "x": 0.66, "y": 0.80 },
+        { "x": 0.85, "y": 0.22 }
+      ]],
+      [[
+        { "x": 0.85, "y": 0.22 },
+        { "x": 0.66, "y": 0.80 },
+        { "x": 0.50, "y": 0.36 },
+        { "x": 0.34, "y": 0.80 },
+        { "x": 0.15, "y": 0.22 }
+      ]],
+      [[
+        { "x": 0.15, "y": 0.22 },
+        { "x": 0.35, "y": 0.78 },
+        { "x": 0.50, "y": 0.24 },
+        { "x": 0.65, "y": 0.78 },
+        { "x": 0.85, "y": 0.22 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_11",
+    "codeName": "♡",
+    "displayName": "Tâm Ấn",
+    "meaning": "Trái tim hộ mệnh",
+    "color": "#fb7185",
+    "difficulty": "Hard",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.73,
     "directionSensitive": false,
     "strokeOrderSensitive": false,
     "spawnWeight": 0.85,
     "unlockLevel": 1,
     "inDemo": true,
-    "svgPaths": ["M 20 20 L 80 80", "M 80 20 L 20 80"],
-    "guideHint": "Vẽ hai nét chéo giao nhau (✕)",
+    "svgPaths": ["M 50 32 C 36 12, 12 24, 18 48 C 22 66, 40 78, 50 88 C 60 78, 78 66, 82 48 C 88 24, 64 12, 50 32 Z"],
+    "guideHint": "Vẽ hình trái tim liền một nét (♡)",
     "gestureTemplates": [
-      [
-        [{ "x": 0.18, "y": 0.18 }, { "x": 0.82, "y": 0.82 }],
-        [{ "x": 0.82, "y": 0.18 }, { "x": 0.18, "y": 0.82 }]
-      ],
-      [
-        [{ "x": 0.82, "y": 0.18 }, { "x": 0.18, "y": 0.82 }],
-        [{ "x": 0.18, "y": 0.18 }, { "x": 0.82, "y": 0.82 }]
-      ],
-      [
-        [{ "x": 0.18, "y": 0.18 }, { "x": 0.82, "y": 0.82 }],
-        [{ "x": 0.18, "y": 0.82 }, { "x": 0.82, "y": 0.18 }]
-      ],
-      [
-        [{ "x": 0.82, "y": 0.82 }, { "x": 0.18, "y": 0.18 }],
-        [{ "x": 0.82, "y": 0.18 }, { "x": 0.18, "y": 0.82 }]
-      ]
+      [[
+        { "x": 0.50, "y": 0.40 },
+        { "x": 0.34, "y": 0.14 },
+        { "x": 0.14, "y": 0.24 },
+        { "x": 0.18, "y": 0.50 },
+        { "x": 0.35, "y": 0.72 },
+        { "x": 0.50, "y": 0.90 },
+        { "x": 0.65, "y": 0.72 },
+        { "x": 0.82, "y": 0.50 },
+        { "x": 0.86, "y": 0.24 },
+        { "x": 0.66, "y": 0.14 },
+        { "x": 0.50, "y": 0.40 }
+      ]],
+      [[
+        { "x": 0.50, "y": 0.40 },
+        { "x": 0.66, "y": 0.14 },
+        { "x": 0.86, "y": 0.24 },
+        { "x": 0.82, "y": 0.50 },
+        { "x": 0.65, "y": 0.72 },
+        { "x": 0.50, "y": 0.90 },
+        { "x": 0.35, "y": 0.72 },
+        { "x": 0.18, "y": 0.50 },
+        { "x": 0.14, "y": 0.24 },
+        { "x": 0.34, "y": 0.14 },
+        { "x": 0.50, "y": 0.40 }
+      ]],
+      [[
+        { "x": 0.50, "y": 0.90 },
+        { "x": 0.22, "y": 0.58 },
+        { "x": 0.16, "y": 0.26 },
+        { "x": 0.35, "y": 0.14 },
+        { "x": 0.50, "y": 0.40 },
+        { "x": 0.65, "y": 0.14 },
+        { "x": 0.84, "y": 0.26 },
+        { "x": 0.78, "y": 0.58 },
+        { "x": 0.50, "y": 0.90 }
+      ]]
+    ]
+  },
+  {
+    "symbolId": "SYM_12",
+    "codeName": "α",
+    "displayName": "Mạch Ấn",
+    "meaning": "Vòng xoáy Long Mạch",
+    "color": "#c084fc",
+    "difficulty": "Hard",
+    "strokeCount": 1,
+    "minStrokes": 1,
+    "maxStrokes": 1,
+    "recognitionThreshold": 0.72,
+    "directionSensitive": false,
+    "strokeOrderSensitive": false,
+    "spawnWeight": 0.85,
+    "unlockLevel": 1,
+    "inDemo": true,
+    "svgPaths": ["M 84 26 C 68 58, 48 76, 30 74 C 14 72, 14 34, 34 32 C 54 30, 68 54, 84 76"],
+    "guideHint": "Vẽ nét chữ α xoáy vòng sang trái rồi vắt đuôi phải",
+    "gestureTemplates": [
+      [[
+        { "x": 0.84, "y": 0.26 },
+        { "x": 0.66, "y": 0.56 },
+        { "x": 0.44, "y": 0.74 },
+        { "x": 0.22, "y": 0.70 },
+        { "x": 0.16, "y": 0.50 },
+        { "x": 0.24, "y": 0.32 },
+        { "x": 0.44, "y": 0.34 },
+        { "x": 0.66, "y": 0.54 },
+        { "x": 0.84, "y": 0.76 }
+      ]],
+      [[
+        { "x": 0.84, "y": 0.76 },
+        { "x": 0.66, "y": 0.54 },
+        { "x": 0.44, "y": 0.34 },
+        { "x": 0.24, "y": 0.32 },
+        { "x": 0.16, "y": 0.50 },
+        { "x": 0.22, "y": 0.70 },
+        { "x": 0.44, "y": 0.74 },
+        { "x": 0.66, "y": 0.56 },
+        { "x": 0.84, "y": 0.26 }
+      ]],
+      [[
+        { "x": 0.82, "y": 0.26 },
+        { "x": 0.64, "y": 0.54 },
+        { "x": 0.42, "y": 0.72 },
+        { "x": 0.20, "y": 0.64 },
+        { "x": 0.18, "y": 0.40 },
+        { "x": 0.36, "y": 0.30 },
+        { "x": 0.56, "y": 0.44 },
+        { "x": 0.72, "y": 0.68 },
+        { "x": 0.86, "y": 0.76 }
+      ]]
     ]
   }
 ]

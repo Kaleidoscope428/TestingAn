@@ -277,6 +277,25 @@ export function recognizeGesture(
 
   const normalizedInput = normalizeMultiStrokeToUnit(nonEmpty, N_POINTS);
   const aspectFitInput = normalizeMultiStrokeAspectClamped(nonEmpty, N_POINTS);
+
+  // Separate ○ (SYM_02) from ♡ (SYM_11) by measuring the upper-center dip (heart cleft)
+  let topCleftDepth = 0;
+  if (normalizedInput.length === 1) {
+    let leftLobeY = Infinity;
+    let rightLobeY = Infinity;
+    let centerTopY = Infinity;
+    for (const pt of normalizedInput[0]) {
+      if (pt.y < 0.08) {
+        if (pt.x < -0.14 && pt.y < leftLobeY) leftLobeY = pt.y;
+        if (pt.x > 0.14 && pt.y < rightLobeY) rightLobeY = pt.y;
+        if (Math.abs(pt.x) <= 0.12 && pt.y < centerTopY) centerTopY = pt.y;
+      }
+    }
+    if (leftLobeY < Infinity && rightLobeY < Infinity && centerTopY < Infinity) {
+      topCleftDepth = centerTopY - Math.max(leftLobeY, rightLobeY);
+    }
+  }
+
   const bestBySymbol = new Map<string, number>();
 
   for (const tpl of NORMALIZED_TEMPLATES) {
@@ -299,7 +318,13 @@ export function recognizeGesture(
       Math.log(Math.max(0.15, aspectFitInput.aspectRatio) / Math.max(0.15, tpl.aspectRatio))
     );
     const aspectPenalty = Math.min(0.11, ratioDiff * 0.065);
-    const score = Math.max(uniformScore, aspectRawScore - aspectPenalty);
+    let score = Math.max(uniformScore, aspectRawScore - aspectPenalty);
+
+    if (tpl.symbol.symbolId === 'SYM_11' && topCleftDepth < 0.05) {
+      score -= 0.14;
+    } else if (tpl.symbol.symbolId === 'SYM_02' && topCleftDepth > 0.08) {
+      score -= 0.14;
+    }
 
     const prev = bestBySymbol.get(tpl.symbol.symbolId) ?? 0;
     if (score > prev) {

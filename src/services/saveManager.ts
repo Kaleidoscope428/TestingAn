@@ -4,6 +4,7 @@ const STORAGE_KEY = 'homach_demo_save_v1';
 
 export const DEFAULT_SAVE: SaveState = {
   playerId: 'PLAYER_001',
+  avatarGender: 'male',
   coins: 0,
   ownedItems: ['IT01'],
   consumableInventory: { IT04: 0 },
@@ -25,6 +26,7 @@ export function loadSaveState(): SaveState {
     return {
       ...DEFAULT_SAVE,
       ...parsed,
+      avatarGender: parsed.avatarGender === 'female' ? 'female' : 'male',
       ownedItems: Array.isArray(parsed.ownedItems) ? parsed.ownedItems : ['IT01'],
       consumableInventory: {
         IT04: parsed.consumableInventory?.IT04 ?? 0,

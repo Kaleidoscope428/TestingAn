@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, RotateCcw } from 'lucide-react';
 import { audioManager } from '../services/audioManager';
 import type { PuzzleDefinition, TileType } from '../types/game';
+import { DuoIcon } from './GameIcon';
 
 interface PuzzleScreenProps {
   puzzle: PuzzleDefinition;
@@ -293,7 +293,7 @@ export function PuzzleScreen({
         {solved && (
           <div className="mt-4 w-full rounded-xl border border-[#38d9c0]/45 bg-[#122623] p-4 text-center">
             <div className="flex items-center justify-center gap-2 text-[#38d9c0] font-semibold">
-              <CheckCircle2 className="h-5 w-5" />
+              <DuoIcon name="long-mach" className="h-5 w-5" />
               <span>Long Mạch Đã Thông!</span>
             </div>
             <p className="mt-1 text-xs text-[#d6f5ef]">
@@ -320,14 +320,15 @@ export function PuzzleScreen({
             onClick={handleReset}
             className="game-btn-wood flex-1 min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-bold text-[#f4ede2] flex items-center justify-center gap-2 cursor-pointer"
           >
-            <RotateCcw className="h-4 w-4" />
+            <DuoIcon name="dat-lai" className="h-4 w-4" />
             Đặt lại
           </button>
           <button
             type="button"
             onClick={onSkip}
-            className="game-btn-wood flex-1 min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-semibold text-[#cbbda6] cursor-pointer"
+            className="game-btn-wood flex-1 min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-semibold text-[#cbbda6] flex items-center justify-center gap-2 cursor-pointer"
           >
+            <DuoIcon name="bo-qua" className="h-4 w-4" />
             Bỏ qua
           </button>
         </div>

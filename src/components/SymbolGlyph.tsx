@@ -42,6 +42,7 @@ export function SymbolGlyph({
         alt={def.displayName}
         width={size}
         height={size}
+        referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className={`object-contain ${className}`}
         style={{ width: size, height: size }}

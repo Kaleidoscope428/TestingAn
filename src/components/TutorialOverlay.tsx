@@ -1,9 +1,10 @@
-import { AlertTriangle, Check, ChevronRight, Hand, Sparkles, X } from 'lucide-react';
+import { Hand } from 'lucide-react';
 import type {
   TutorialDialogueLine,
   TutorialSpeaker,
   TutorialStepEntry,
 } from '../types/game';
+import { DuoIcon, LAC_ONG_UI } from './GameIcon';
 
 export function CharacterPortrait({
   speaker,
@@ -81,39 +82,29 @@ export function CharacterPortrait({
     );
   }
 
-  // Default: Lạc Ông
+  // Default: Lạc Ông V2 illustrated portrait
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      className="shrink-0 rounded-xl border border-[#f0c975]/75 bg-[#22180d] shadow-[0_0_14px_rgba(240,201,117,0.3)]"
+    <div
+      style={{ width: size, height: size }}
+      className="shrink-0 overflow-hidden rounded-xl border border-[#f0c975]/70 bg-radial from-[#382714] to-[#17110a] shadow-[0_0_14px_rgba(240,201,117,0.28)] flex items-end justify-center"
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient id="lacOngBg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#352512" />
-          <stop offset="100%" stopColor="#140e08" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="12" fill="url(#lacOngBg)" />
-      {/* Bronze ceremonial robe */}
-      <path d="M10 62 C13 46, 21 42, 32 42 C43 42, 51 46, 54 62 Z" fill="#68451b" />
-      <path d="M20 44 L32 54 L44 44" fill="none" stroke="#f0c975" strokeWidth="2.4" />
-      {/* Traditional khăn đóng headband */}
-      <path d="M19 25 C19 13, 45 13, 45 25 Z" fill="#4f3314" stroke="#e2b25c" strokeWidth="1.8" />
-      {/* Face */}
-      <circle cx="32" cy="29" r="10.5" fill="#eec49a" />
-      {/* White brows & beard */}
-      <path d="M24 26 Q27 24.5 29.5 26 M34.5 26 Q37 24.5 40 26" fill="none" stroke="#f5efe6" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="27.5" cy="29" r="1.4" fill="#231810" />
-      <circle cx="36.5" cy="29" r="1.4" fill="#231810" />
-      <path d="M22 33 C22 44, 27 52, 32 54 C37 52, 42 44, 42 33 C38 36, 26 36, 22 33 Z" fill="#f2ece2" />
-    </svg>
+      <img
+        src={LAC_ONG_UI.portrait}
+        alt="Lạc Ông"
+        draggable={false}
+        className="h-full w-full object-contain scale-110 select-none"
+      />
+    </div>
   );
 }
 
-function speakerColor(speaker: TutorialSpeaker): string {
+function speakerColor(speaker: TutorialSpeaker, parchment = false): string {
+  if (parchment) {
+    if (speaker === 'Lạc Vũ') return 'text-[#0e6b5c]';
+    if (speaker === 'Mộc Lan') return 'text-[#8c4a16]';
+    return 'text-[#6c3d12]';
+  }
   if (speaker === 'Lạc Vũ') return 'text-[#38d9c0]';
   if (speaker === 'Mộc Lan') return 'text-[#f5b942]';
   return 'text-[#f3cf7a]';
@@ -140,15 +131,18 @@ export function TutorialOverlay({
       ? [{ ...tutorial.lines[0], text: overrideText }, ...tutorial.lines.slice(1)]
       : tutorial.lines;
 
+  const primarySpeaker: TutorialSpeaker = lines[0]?.speaker ?? 'Lạc Ông';
+  const showLacOngHero = primarySpeaker === 'Lạc Ông';
+
   // Position card so it never covers the spotlighted target
   const cardPositionClass =
     region === 'item-btn'
-      ? 'items-center justify-center pb-16'
+      ? 'items-center justify-center pb-14'
       : region === 'boss-qte' || region === 'boss-top'
-      ? 'items-end justify-center pb-16'
+      ? 'items-end justify-center pb-14'
       : isPractice
       ? 'items-end justify-center pb-[68px]'
-      : 'items-center justify-center';
+      : 'items-end justify-center pb-10';
 
   return (
     <div
@@ -158,13 +152,11 @@ export function TutorialOverlay({
     >
       {/* Dimmed 65% backdrop or Spotlight Cutout */}
       {region === 'none' && (
-        <div className="pointer-events-none absolute inset-0 bg-[#080604]/68 backdrop-blur-[1.5px]" />
+        <div className="pointer-events-none absolute inset-0 bg-[#080604]/64 backdrop-blur-[1.5px]" />
       )}
 
       {region === 'spirit-bar' && (
-        <div
-          className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 h-[196px] w-[50px] rounded-2xl border-2 border-[#38d9c0] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(56,217,192,0.75)]"
-        >
+        <div className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 h-[196px] w-[50px] rounded-2xl border-2 border-[#38d9c0] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(56,217,192,0.75)]">
           <div className="absolute left-full ml-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg border border-[#38d9c0]/65 bg-[#0e221f]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#5eead4] whitespace-nowrap shadow-lg">
             <span>← LINH LỰC 100/100</span>
           </div>
@@ -172,9 +164,7 @@ export function TutorialOverlay({
       )}
 
       {region === 'tukhi-bar' && (
-        <div
-          className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-[196px] w-[52px] rounded-2xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(243,207,122,0.75)]"
-        >
+        <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-[196px] w-[52px] rounded-2xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_24px_rgba(243,207,122,0.75)]">
           <div className="absolute right-full mr-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg border border-[#f3cf7a]/65 bg-[#24190c]/95 px-2.5 py-1 text-[10px] font-extrabold text-[#fde68a] whitespace-nowrap shadow-lg">
             <span>TỤ KHÍ 10/100 →</span>
           </div>
@@ -182,9 +172,7 @@ export function TutorialOverlay({
       )}
 
       {region === 'item-btn' && (
-        <div
-          className="pointer-events-none absolute bottom-1.5 right-1.5 h-[54px] w-[178px] rounded-2xl border-2 border-[#fde047] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_28px_rgba(253,224,71,0.85)] animate-pulse"
-        >
+        <div className="pointer-events-none absolute bottom-1.5 right-1.5 h-[54px] w-[178px] rounded-2xl border-2 border-[#fde047] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_28px_rgba(253,224,71,0.85)] animate-pulse">
           <div className="absolute -top-9 right-1 flex items-center gap-1 rounded-lg border border-[#fde047]/70 bg-[#261a0a]/95 px-2.5 py-1 text-[11px] font-extrabold text-[#fef08a] whitespace-nowrap shadow-lg">
             <Hand className="h-3.5 w-3.5" />
             <span>Nhấn pháp khí ở đây</span>
@@ -193,20 +181,16 @@ export function TutorialOverlay({
       )}
 
       {region === 'boss-qte' && (
-        <div
-          className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 h-[168px] w-[236px] rounded-3xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_28px_rgba(243,207,122,0.65)]"
-        />
+        <div className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 h-[168px] w-[236px] rounded-3xl border-2 border-[#f3cf7a] shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_28px_rgba(243,207,122,0.65)]" />
       )}
 
       {region === 'boss-top' && (
-        <div
-          className="pointer-events-none absolute top-[46px] left-1/2 -translate-x-1/2 h-[142px] w-[270px] rounded-3xl border-2 border-[#f87171]/80 shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_26px_rgba(239,68,68,0.55)]"
-        />
+        <div className="pointer-events-none absolute top-[46px] left-1/2 -translate-x-1/2 h-[142px] w-[270px] rounded-3xl border-2 border-[#f87171]/80 shadow-[0_0_0_9999px_rgba(8,6,4,0.68),0_0_26px_rgba(239,68,68,0.55)]" />
       )}
 
       {/* Dramatic Boss Title Card for TUT14 */}
       {tutorial.headline && (
-        <div className="relative z-10 mb-3 w-full max-w-[356px] rounded-2xl border border-[#f87171]/60 bg-gradient-to-b from-[#2b100e]/94 to-[#160a09]/96 px-4 py-3 text-center shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
+        <div className="relative z-10 mb-auto mt-10 w-full max-w-[356px] self-center rounded-2xl border border-[#f87171]/60 bg-gradient-to-b from-[#2b100e]/94 to-[#160a09]/96 px-4 py-3 text-center shadow-[0_12px_32px_rgba(0,0,0,0.8)]">
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#fca5a5]">
             Đại Yêu Xuất Thế
           </p>
@@ -221,77 +205,133 @@ export function TutorialOverlay({
 
       {/* Practice Error Callout */}
       {isPractice && practiceError && (
-        <div className="relative z-10 mb-2 flex items-center gap-1.5 rounded-xl border border-[#f87171]/70 bg-[#2a0c0c]/92 px-3.5 py-1.5 text-xs font-bold text-[#fecaca] shadow-lg">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#f87171]" />
+        <div className="relative z-10 mb-2 flex items-center gap-1.5 self-center rounded-xl border border-[#f87171]/70 bg-[#2a0c0c]/92 px-3.5 py-1.5 text-xs font-bold text-[#fecaca] shadow-lg">
+          <DuoIcon name="thong-tin" className="h-4 w-4" />
           <span>{practiceError}</span>
         </div>
       )}
 
-      {/* Đông Sơn Framed Dialogue Box */}
+      {/* HoMach-Lac-Ong-V2 Parchment Dialogue Box */}
       <div
-        className={`relative z-10 w-full max-w-[360px] rounded-2xl border-2 border-[#d4a24c]/75 bg-gradient-to-b from-[#241a10]/96 to-[#140e09]/97 p-3.5 shadow-[0_18px_46px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,232,175,0.22)] ${
-          isPractice ? 'pointer-events-none' : 'pointer-events-auto'
-        }`}
+        className={`relative z-10 w-full max-w-[362px] self-center ${
+          showLacOngHero && !isPractice ? 'mt-20' : showLacOngHero ? 'mt-12' : ''
+        } ${isPractice ? 'pointer-events-none' : 'pointer-events-auto'}`}
       >
-        {/* Subtle Đông Sơn corner diamonds */}
-        <span className="pointer-events-none absolute top-1.5 left-1.5 h-1.5 w-1.5 rotate-45 bg-[#e2b25c]/75" />
-        <span className="pointer-events-none absolute top-1.5 right-1.5 h-1.5 w-1.5 rotate-45 bg-[#e2b25c]/75" />
-        <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-1.5 w-1.5 rotate-45 bg-[#e2b25c]/75" />
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 h-1.5 w-1.5 rotate-45 bg-[#e2b25c]/75" />
+        {/* Floating Lạc Ông Portrait above Nameplate */}
+        {showLacOngHero && (
+          <img
+            src={LAC_ONG_UI.portrait}
+            alt="Lạc Ông"
+            draggable={false}
+            className={`pointer-events-none absolute select-none drop-shadow-[0_10px_18px_rgba(0,0,0,0.72)] ${
+              isPractice
+                ? '-top-[74px] left-5 h-[84px] w-[84px]'
+                : '-top-[98px] left-4 h-[108px] w-[108px]'
+            } object-contain`}
+          />
+        )}
 
-        {tutorial.badgeLabel && (
-          <div className="mb-2 flex items-center justify-between gap-2 border-b border-[#d4a24c]/25 pb-1.5">
-            <span className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#38d9c0]">
-              <Sparkles className="h-3 w-3" />
-              {tutorial.badgeLabel}
+        {/* Parchment Frame */}
+        <div className="relative overflow-visible rounded-2xl shadow-[0_18px_42px_rgba(0,0,0,0.82)]">
+          {/* Stretched official parchment box */}
+          <img
+            src={LAC_ONG_UI.dialogue}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full rounded-2xl object-fill select-none"
+          />
+
+          {/* Official Teal & Gold Nameplate */}
+          <div className="relative -top-4 left-4 inline-flex h-[38px] w-[134px] items-center justify-center">
+            <img
+              src={LAC_ONG_UI.name}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none absolute inset-0 h-full w-full object-fill select-none"
+            />
+            <span className="relative z-10 font-display text-base font-bold tracking-wide text-[#ffdf92] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              {primarySpeaker}
             </span>
           </div>
-        )}
 
-        <div className="space-y-2.5">
-          {lines.map((line, idx) => (
-            <div key={idx} className="flex items-start gap-3">
-              <CharacterPortrait speaker={line.speaker} size={50} />
-              <div className="min-w-0 flex-1">
-                <p className={`text-xs font-extrabold tracking-wide ${speakerColor(line.speaker)}`}>
-                  {line.speaker}
-                </p>
-                <p className="mt-0.5 text-xs leading-relaxed text-[#f4ede2]">{line.text}</p>
+          {/* Card Content over Parchment */}
+          <div className="relative z-10 -mt-2 px-5 pb-4 pt-0.5 text-[#382118]">
+            {tutorial.badgeLabel && (
+              <div className="mb-1.5 flex items-center gap-1.5 border-b border-[#8a5e2b]/25 pb-1">
+                <DuoIcon name="huong-dan" className="h-3.5 w-3.5" />
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0f5c50]">
+                  {tutorial.badgeLabel}
+                </span>
               </div>
-            </div>
-          ))}
-        </div>
-
-        {tutorial.bullets && tutorial.bullets.length > 0 && (
-          <ul className="mt-2.5 space-y-1 rounded-xl border border-[#d4a24c]/20 bg-[#100b07]/75 px-3 py-2 text-[11px] leading-snug text-[#d9cbb8]">
-            {tutorial.bullets.map((b, idx) => (
-              <li key={idx} className="flex items-start gap-1.5">
-                <span className="mt-0.5 text-[#38d9c0]">•</span>
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {isPractice ? (
-          <div className="mt-2.5 flex items-center justify-center gap-1.5 rounded-xl border border-[#38d9c0]/35 bg-[#0e221f]/80 px-3 py-2 text-[11px] font-bold text-[#5eead4]">
-            <Hand className="h-3.5 w-3.5" />
-            <span>Vẽ trực tiếp lên màn hình để tiếp tục</span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="game-btn-gold mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-extrabold cursor-pointer"
-          >
-            <span>{tutorial.confirmLabel || 'Tiếp tục'}</span>
-            {tutorial.confirmLabel === 'Đã hiểu' ? (
-              <Check className="h-4 w-4" />
-            ) : (
-              <ChevronRight className="h-4 w-4" />
             )}
-          </button>
-        )}
+
+            <div className="space-y-2">
+              {lines.map((line, idx) => (
+                <div key={idx} className="flex items-start gap-2.5">
+                  {(!showLacOngHero || idx > 0) && line.speaker !== primarySpeaker && (
+                    <CharacterPortrait speaker={line.speaker} size={38} />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    {(idx > 0 || !showLacOngHero) && line.speaker !== primarySpeaker && (
+                      <p
+                        className={`text-[11px] font-extrabold tracking-wide ${speakerColor(
+                          line.speaker,
+                          true
+                        )}`}
+                      >
+                        {line.speaker}
+                      </p>
+                    )}
+                    <p className="text-[13px] font-semibold leading-snug text-[#382118]">
+                      {line.text}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {tutorial.bullets && tutorial.bullets.length > 0 && (
+              <ul className="mt-2 space-y-1 rounded-xl border border-[#8f6430]/35 bg-[#e6d1a4]/75 px-3 py-2 text-[11px] font-medium leading-snug text-[#382118]">
+                {tutorial.bullets.map((b, idx) => (
+                  <li key={idx} className="flex items-start gap-1.5">
+                    <span className="mt-0.5 font-extrabold text-[#0f5c50]">•</span>
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {isPractice ? (
+              <div className="mt-2.5 flex items-center justify-center gap-1.5 rounded-xl border border-[#0f5c50]/40 bg-[#0e3f37]/15 px-3 py-1.5 text-[11px] font-extrabold text-[#0b4d42]">
+                <Hand className="h-3.5 w-3.5" />
+                <span>Vẽ trực tiếp lên màn hình để tiếp tục</span>
+              </div>
+            ) : (
+              <div className="mt-3 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={onConfirm}
+                  className="game-btn-gold inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl px-4 py-1.5 text-xs font-extrabold cursor-pointer shadow-md"
+                >
+                  <span>{tutorial.confirmLabel || 'Tiếp tục'}</span>
+                  {tutorial.confirmLabel === 'Đã hiểu' ? (
+                    <DuoIcon name="xac-nhan" className="h-4 w-4" />
+                  ) : (
+                    <img
+                      src={LAC_ONG_UI.next}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="h-3.5 w-5 object-contain animate-pulse"
+                    />
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -315,7 +355,7 @@ export function TutorialQuickToast({ speaker, text, onDismiss }: TutorialQuickTo
           <CharacterPortrait speaker={speaker} size={40} />
         ) : (
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#38d9c0]/45 bg-[#102622]">
-            <Sparkles className="h-4 w-4 text-[#38d9c0]" />
+            <DuoIcon name="huong-dan" className="h-4 w-4" />
           </div>
         )}
         <div className="min-w-0 flex-1">
@@ -333,10 +373,11 @@ export function TutorialQuickToast({ speaker, text, onDismiss }: TutorialQuickTo
             aria-label="Đóng thông báo"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#cbbda6] hover:bg-white/10 hover:text-[#faf0dc] cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <DuoIcon name="dong" className="h-4 w-4" />
           </button>
         )}
       </div>
     </div>
   );
 }
+

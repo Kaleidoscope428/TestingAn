@@ -217,6 +217,7 @@ export interface TutorialStepEntry {
 
 export interface SaveState {
   playerId: string;
+  avatarGender?: 'male' | 'female';
   coins: number;
   ownedItems: string[];
   consumableInventory: Record<string, number>;
@@ -251,6 +252,7 @@ export type GameplayState =
   | 'PAUSED'
   | 'REVIVE_PROMPT'
   | 'PHASE_TRANSITION'
+  | 'DEFEAT_ANIM'
   | 'VICTORY'
   | 'DEFEAT';
 
