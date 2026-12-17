@@ -242,7 +242,9 @@ export type ScreenId =
   | 'UI12_PUZZLE'
   | 'UI13_SHOP'
   | 'UI14_BOSS_INTRO'
-  | 'UI16_ASSET_STUDIO';
+  | 'UI15_DEMO_END'
+  | 'UI16_ASSET_STUDIO'
+  | 'UI17_SETTINGS';
 
 export type GameplayState =
   | 'LOADING'

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LogOut, Pause, PlayCircle, RotateCcw } from 'lucide-react';
 import { buildItemTutorialCopy, TUTORIAL_MAP } from '../data/tutorials';
 import {
   CONSTANTS,
@@ -67,6 +68,7 @@ import type {
   VictorySummary,
 } from '../types/game';
 import { DuoIcon, PLAYER_AVATARS } from './GameIcon';
+import { SettingsScreen } from './SettingsScreen';
 import { SymbolGlyph } from './SymbolGlyph';
 import { TutorialCodexModal } from './TutorialCodexModal';
 import { TutorialOverlay, TutorialQuickToast } from './TutorialOverlay';
@@ -313,6 +315,8 @@ export function BattleArena({
   const [assetsReady, setAssetsReady] = useState(false);
   const [muted, setMuted] = useState(audioManager.isMuted());
   const [showCodex, setShowCodex] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   const saveStateRef = useRef(saveState);
   saveStateRef.current = saveState;
@@ -527,6 +531,7 @@ export function BattleArena({
       sim.pendingPhase2AfterTut18 = false;
       sim.gameState = 'PHASE_TRANSITION';
       sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
+      audioManager.playBossPhaseTransition();
       return;
     }
 
@@ -542,25 +547,38 @@ export function BattleArena({
     const next = !muted;
     audioManager.setMuted(next);
     setMuted(next);
+    if (!next) {
+      audioManager.playUiClick();
+    }
   };
 
   const handlePauseToggle = () => {
     const sim = simRef.current;
     if (sim.gameState === 'PLAYING') {
       sim.gameState = 'PAUSED';
+      setShowExitConfirm(false);
+      audioManager.playPanelOpen();
     } else if (sim.gameState === 'PAUSED') {
       setShowCodex(false);
+      setShowSettings(false);
+      setShowExitConfirm(false);
       sim.gameState = 'PLAYING';
+      audioManager.playPanelClose();
     }
   };
 
   const handleActivateItem = () => {
     const sim = simRef.current;
     if (sim.gameState !== 'PLAYING') return;
-    if (sim.fever < equippedItem.feverCost) return;
-    if (sim.itemCooldownRemaining > 0) return;
-    if (sim.itemUsesRemaining <= 0) return;
-    if (level.levelType === 'BOSS' && !equippedItem.allowedInBoss) return;
+    if (
+      sim.fever < equippedItem.feverCost ||
+      sim.itemCooldownRemaining > 0 ||
+      sim.itemUsesRemaining <= 0 ||
+      (level.levelType === 'BOSS' && !equippedItem.allowedInBoss)
+    ) {
+      audioManager.playUiError();
+      return;
+    }
     sim.pendingItemActivate = true;
   };
 
@@ -568,6 +586,7 @@ export function BattleArena({
     const sim = simRef.current;
     if (sim.gameState !== 'REVIVE_PROMPT') return;
     if (!accept) {
+      audioManager.playUiClick();
       triggerLamDefeat(sim.lamAnim);
       sim.defeatAnimTimer = 1.65;
       sim.gameState = 'DEFEAT_ANIM';
@@ -585,7 +604,7 @@ export function BattleArena({
     sim.reviveSpawnHoldUntil = sim.gameplayTime + protect;
     sim.feverLockedUntil = sim.gameplayTime + revItem.feverLockDuration;
     sim.gameState = 'PLAYING';
-    audioManager.playItemActivate();
+    audioManager.playItemActivate('IT04');
     sim.banners.push({
       id: sim.nextBannerId++,
       x: REF_W / 2,
@@ -663,6 +682,24 @@ export function BattleArena({
     vid.muted = true;
     void vid.play().catch(() => {});
   }, [hud.gameState]);
+
+  // Sync battle BGM across normal level, Boss Phase 1, Boss Phase 2, and stop on end-game
+  const bossPhaseNum = hud.bossInfo?.phase ?? 1;
+  useEffect(() => {
+    if (
+      hud.gameState === 'DEFEAT_ANIM' ||
+      hud.gameState === 'DEFEAT' ||
+      hud.gameState === 'VICTORY'
+    ) {
+      audioManager.stopBgm();
+      return;
+    }
+    if (level.levelType === 'NORMAL') {
+      audioManager.playBgm('battle_dong_son');
+    } else if (level.levelType === 'BOSS') {
+      audioManager.playBgm(bossPhaseNum >= 2 ? 'boss_phase2' : 'boss_phase1');
+    }
+  }, [bossPhaseNum, hud.gameState, level.levelType]);
 
   // Main deterministic frame loop
   useEffect(() => {
@@ -1033,6 +1070,7 @@ export function BattleArena({
                 }
                 sim.enemiesKilled += 1;
                 audioManager.playCorrectCast(1);
+                audioManager.playEnemyDeath();
                 spawnRipple(targetEnemy.x, targetCenterY, symDef?.color ?? '#e2b25c', 110, 0.35, 3.6);
 
                 const finishedId = sim.activeTutorial.id;
@@ -1052,7 +1090,8 @@ export function BattleArena({
                   sim.gameState = 'PLAYING';
                 }
               } else {
-                audioManager.playCorrectCast(0);
+                audioManager.playCorrectCast(1);
+                audioManager.playRuneBurn();
               }
             }
           }
@@ -1133,9 +1172,8 @@ export function BattleArena({
           }
           const bossEvents = advanceBossAnim(sim.bossAnim, dt);
           for (const ev of bossEvents) {
-            if (ev === 'release') {
-              audioManager.playItemActivate();
-            } else if (ev === 'bird_hit') {
+            if (ev === 'bird_hit') {
+              audioManager.playBossLacVuBird();
               sim.bossHitFlash = 0.35;
               spawnParticles(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y, '#fde68a', 18);
               spawnRipple(BOSS_RENDER_OPTS.x, BOSS_RENDER_OPTS.y, '#fbbf24', 240, 0.45, 5);
@@ -1164,6 +1202,7 @@ export function BattleArena({
               } else {
                 sim.gameState = 'PHASE_TRANSITION';
                 sim.bossTransitionTimer = level.bossConfig.phaseTransitionDuration;
+                audioManager.playBossPhaseTransition();
               }
             } else if (ev === 'victory_end' && sim.bossCinematic === 'VICTORY') {
               sim.bossCinematic = 'NONE';
@@ -1247,6 +1286,7 @@ export function BattleArena({
               if (!sim.bossOpeningPortalOpen && sim.bossOpeningIndex < phase.openingSummons.length) {
                 sim.bossOpeningPortalOpen = true;
                 playBossAction(sim.bossAnim, 'summon');
+                audioManager.playBossSummon();
               }
 
               while (
@@ -1317,9 +1357,12 @@ export function BattleArena({
                   spawnEnemyInstance(eid, lane, pickRandomSymbols(symCount), true, true);
                   spawnedAny = true;
                 }
-                if (spawnedAny && sim.bossAttackPhase === 'WAIT') {
-                  playBossAction(sim.bossAnim, 'summon');
-                  sim.bossSummonHoldTimer = 0.65;
+                if (spawnedAny) {
+                  audioManager.playBossSummon();
+                  if (sim.bossAttackPhase === 'WAIT') {
+                    playBossAction(sim.bossAnim, 'summon');
+                    sim.bossSummonHoldTimer = 0.65;
+                  }
                 }
               }
             }
@@ -1343,7 +1386,7 @@ export function BattleArena({
             sim.feverLockedUntil = sim.gameplayTime + equippedItem.feverLockDuration;
             setLamClip(sim.lamAnim, 'cast');
             sim.lamCastTimer = 0.45;
-            audioManager.playItemActivate();
+            audioManager.playItemActivate(equippedItem.itemId);
             spawnRipple(REF_W / 2, DEFENSE_Y + 210, '#f3cf7a', 250, 0.44, 4.5);
 
             if (!hasSeenTutorial('TUT07')) {
@@ -1549,6 +1592,7 @@ export function BattleArena({
                 triggerHaptic(14);
                 sim.bossSequenceIndex += 1;
                 sim.bossHitFlash = 0.28;
+                audioManager.playBossSealUnlock();
                 sim.beams.push({
                   fromX: castOrigin.x,
                   fromY: castOrigin.y,
@@ -1575,6 +1619,7 @@ export function BattleArena({
                       playBossAction(sim.bossAnim, 'interrupt');
                     }
                     audioManager.playInterruptSuccess();
+                    audioManager.playBossHurt();
                     sim.banners.push({
                       id: sim.nextBannerId++,
                       x: REF_W / 2,
@@ -1608,9 +1653,11 @@ export function BattleArena({
                   } else {
                     sim.bossCinematic = 'VICTORY';
                     playBossAction(sim.bossAnim, 'victory');
+                    audioManager.playBossFinisher();
                   }
                 } else if (!triggeredInterrupt && sim.bossAttackPhase !== 'TELEGRAPH') {
                   playBossAction(sim.bossAnim, 'hurt');
+                  audioManager.playBossHurt();
                 }
               }
             }
@@ -1662,6 +1709,15 @@ export function BattleArena({
                 enqueueTutorial({ id: 'TUT03' });
               }
               audioManager.playCorrectCast(killedList.length);
+              if (affectedCount > killedList.length) {
+                audioManager.playRuneBurn();
+              }
+              if (killedList.length > 0) {
+                audioManager.playEnemyDeath();
+              }
+              if (killedList.length >= 2) {
+                audioManager.playMultiKill();
+              }
             } else {
               audioManager.playNoTargetCast();
             }
@@ -1774,12 +1830,14 @@ export function BattleArena({
                 playBossAction(sim.bossAnim, 'attack', phase.telegraphDuration * 1000);
                 audioManager.playBossTelegraph();
                 if (!hasSeenTutorial('TUT17')) {
+                  audioManager.playBossLacVuBird();
                   enqueueTutorial({ id: 'TUT17' });
                 }
               }
             } else if (sim.bossAttackPhase === 'TELEGRAPH') {
               if (sim.bossAttackTimer >= phase.telegraphDuration) {
-                // Telegraph finished without interrupt -> deal damage!
+                // Telegraph finished without interrupt -> root impact hits drum!
+                audioManager.playBossRootImpact();
                 if (!isImmune) {
                   totalFrameDamage += phase.attackDamage;
                 }
@@ -2645,7 +2703,7 @@ export function BattleArena({
             <button
               type="button"
               onClick={handleActivateItem}
-              disabled={!itemReady}
+              aria-disabled={!itemReady}
               className={`pointer-events-auto flex min-h-[46px] shrink-0 items-center gap-2 rounded-xl px-3 py-1.5 text-left transition-all backdrop-blur-md ${
                 itemReady
                   ? 'tukhi-rainbow-flash border bg-[#d49b38]/92 text-[#191106] cursor-pointer'
@@ -2717,58 +2775,195 @@ export function BattleArena({
         </div>
       )}
 
-      {/* UI07 PAUSE MODAL */}
+      {/* UI07 PAUSE & EXIT CONFIRMATION MODALS */}
       {hud.gameState === 'PAUSED' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#0c0a08]/85 backdrop-blur-xs p-6">
-          <div className="game-panel w-full max-w-xs rounded-2xl p-6 text-center">
-            <h2 className="font-display text-3xl font-bold text-[#faf0dc]">Tạm Dừng</h2>
-            <p className="mt-1 text-sm text-[#cbbda6]">
-              Đồng hồ chiến đấu và quái vật đã dừng lại.
-            </p>
-            <div className="mt-5 flex flex-col gap-2.5">
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#0c0a08]/80 backdrop-blur-xs p-6">
+          <div
+            className="relative w-full max-w-[304px] border-2 border-[#c69a52] bg-[#4a3222] px-5 pt-6 pb-6 text-center shadow-[0_22px_55px_rgba(0,0,0,0.85)]"
+            style={{
+              clipPath:
+                'polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px)',
+            }}
+          >
+            {/* Inner Double Bronze Outline */}
+            <div
+              className="pointer-events-none absolute inset-[5px] border border-[#b48947]/55"
+              style={{
+                clipPath:
+                  'polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px)',
+              }}
+            />
+
+            {/* Top Center Emblem */}
+            <div className="relative z-10 mx-auto mb-3 flex h-10 w-10 items-center justify-center rotate-45 rounded-md border-2 border-[#dfB568] bg-[#2a1a10] shadow-md">
+              <div className="-rotate-45 text-[#f3dfb0]">
+                {showExitConfirm ? (
+                  <LogOut className="h-5 w-5" />
+                ) : (
+                  <Pause className="h-5 w-5 fill-[#f3dfb0]" />
+                )}
+              </div>
+            </div>
+
+            {!showExitConfirm ? (
+              <>
+                <h2 className="relative z-10 font-display text-3xl font-bold uppercase tracking-wider text-[#f3dfb0]">
+                  TẠM DỪNG
+                </h2>
+                <div className="relative z-10 mx-auto mt-2 mb-5 flex w-44 items-center justify-center gap-1.5">
+                  <span className="h-[1px] flex-1 bg-[#a88046]/65" />
+                  <span className="h-1 w-1 rotate-45 bg-[#d9ad5b]" />
+                  <span className="h-1.5 w-1.5 rotate-45 bg-[#f0cb7a]" />
+                  <span className="h-1 w-1 rotate-45 bg-[#d9ad5b]" />
+                  <span className="h-[1px] flex-1 bg-[#a88046]/65" />
+                </div>
+
+                <div className="relative z-10 flex flex-col gap-3">
+                  <button
+                    type="button"
+                    onClick={handlePauseToggle}
+                    style={{
+                      clipPath:
+                        'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)',
+                    }}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 border border-[#fff2cb] bg-gradient-to-b from-[#f6e6b7] to-[#e4ca82] px-4 py-2 text-sm font-extrabold uppercase tracking-wide text-[#2e1b0f] shadow transition-transform active:scale-[0.98] cursor-pointer"
+                  >
+                    <PlayCircle className="h-4 w-4 stroke-[2.2]" />
+                    <span>TIẾP TỤC</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioManager.playUiClick();
+                      onRestartLevel();
+                    }}
+                    style={{
+                      clipPath:
+                        'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)',
+                    }}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 border border-[#b88c53] bg-gradient-to-b from-[#754f34] to-[#5e3e27] px-4 py-2 text-sm font-extrabold uppercase tracking-wide text-[#f3e4c3] shadow transition-transform active:scale-[0.98] cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4 stroke-[2.2]" />
+                    <span>CHƠI LẠI</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioManager.playUiClick();
+                      setShowExitConfirm(true);
+                    }}
+                    style={{
+                      clipPath:
+                        'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)',
+                    }}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 border border-[#6b4c32] bg-gradient-to-b from-[#382316] to-[#2c1a10] px-4 py-2 text-sm font-extrabold uppercase tracking-wide text-[#f3e4c3] shadow transition-transform active:scale-[0.98] cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4 stroke-[2.2]" />
+                    <span>THOÁT MÀN</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 className="relative z-10 font-display text-3xl font-bold uppercase tracking-wider text-[#f3dfb0]">
+                  THOÁT MÀN?
+                </h2>
+                <div className="relative z-10 mx-auto mt-2 mb-3.5 flex w-44 items-center justify-center gap-1.5">
+                  <span className="h-[1px] flex-1 bg-[#a88046]/65" />
+                  <span className="h-1 w-1 rotate-45 bg-[#d9ad5b]" />
+                  <span className="h-1.5 w-1.5 rotate-45 bg-[#f0cb7a]" />
+                  <span className="h-1 w-1 rotate-45 bg-[#d9ad5b]" />
+                  <span className="h-[1px] flex-1 bg-[#a88046]/65" />
+                </div>
+
+                <p className="relative z-10 mb-5 text-xs font-bold uppercase leading-relaxed text-[#ecdcc0]">
+                  BẠN CÓ MUỐN RỜI MÀN CHƠI
+                  <br />
+                  VÀ QUAY VỀ HÀNH TRÌNH KHÔNG?
+                </p>
+
+                <div className="relative z-10 flex flex-col gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioManager.playPanelClose();
+                      setShowExitConfirm(false);
+                    }}
+                    style={{
+                      clipPath:
+                        'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)',
+                    }}
+                    className="flex min-h-[46px] w-full items-center justify-center border border-[#fff2cb] bg-gradient-to-b from-[#f6e6b7] to-[#e4ca82] px-4 py-2 text-sm font-extrabold uppercase tracking-wide text-[#2e1b0f] shadow transition-transform active:scale-[0.98] cursor-pointer"
+                  >
+                    <span>HỦY</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioManager.playPanelClose();
+                      onExitToMenu();
+                    }}
+                    style={{
+                      clipPath:
+                        'polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px)',
+                    }}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 border border-[#e06259] bg-gradient-to-b from-[#b6241f] to-[#8f1814] px-4 py-2 text-sm font-extrabold uppercase tracking-wide text-[#faf0dc] shadow transition-transform active:scale-[0.98] cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4 stroke-[2.2]" />
+                    <span>XÁC NHẬN THOÁT</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {!showExitConfirm && (
+            <div className="mt-3 flex items-center gap-4 text-xs font-bold text-[#e6d5b6]/90">
               <button
                 type="button"
-                onClick={handlePauseToggle}
-                className="game-btn-gold w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <DuoIcon name="tiep-tuc" className="h-4 w-4" />
-                Tiếp Tục Chiến Đấu
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCodex(true)}
-                className="game-btn-jade w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => {
+                  audioManager.playPanelOpen();
+                  setShowCodex(true);
+                }}
+                className="flex min-h-[36px] items-center gap-1.5 px-2 hover:text-[#38d9c0] transition-colors cursor-pointer"
               >
                 <DuoIcon name="huong-dan" className="h-4 w-4" />
-                Hướng Dẫn Chơi
+                <span>Hướng dẫn</span>
               </button>
               <button
                 type="button"
-                onClick={onRestartLevel}
-                className="game-btn-wood w-full min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-bold text-[#f4ede2] flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => {
+                  audioManager.playPanelOpen();
+                  setShowSettings(true);
+                }}
+                className="flex min-h-[36px] items-center gap-1.5 px-2 hover:text-[#f3cf7a] transition-colors cursor-pointer"
               >
-                <DuoIcon name="choi-lai" className="h-4 w-4" />
-                Chơi Lại Màn
-              </button>
-              <button
-                type="button"
-                onClick={onExitToMenu}
-                className="game-btn-wood w-full min-h-[44px] rounded-xl px-4 py-2.5 text-sm font-medium text-[#cbbda6] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <DuoIcon name="thoat-man" className="h-4 w-4" />
-                Thoát Ra Bản Đồ
+                <DuoIcon name="cai-dat" className="h-4 w-4" />
+                <span>Cài đặt</span>
               </button>
             </div>
-          </div>
+          )}
         </div>
       )}
 
       {showCodex && (
         <TutorialCodexModal
           completedTutorials={saveState.completedTutorials}
-          onClose={() => setShowCodex(false)}
+          onClose={() => {
+            audioManager.playPanelClose();
+            setShowCodex(false);
+          }}
           onResetTutorials={onResetTutorials}
         />
+      )}
+
+      {showSettings && (
+        <div className="absolute inset-0 z-50">
+          <SettingsScreen onBack={() => setShowSettings(false)} />
+        </div>
       )}
 
       {/* UI08 REVIVAL POPUP (TUT12) */}

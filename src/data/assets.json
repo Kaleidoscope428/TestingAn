@@ -33,12 +33,12 @@
     "sym_SYM_12": "/assets/final/symbols/12_hard_alpha.svg"
   },
   "audio": {
-    "sfx_correct": "",
-    "sfx_wrong": "",
-    "sfx_drumHit": "",
-    "sfx_item": "",
-    "sfx_telegraph": "",
-    "sfx_victory": "",
-    "sfx_defeat": ""
+    "sfx_correct": "/assets/final/audio/sfx/ve-an/sfx_correct.mp3",
+    "sfx_wrong": "/assets/final/audio/sfx/ve-an/sfx_wrong.mp3",
+    "sfx_drumHit": "/assets/final/audio/sfx/yeu-quai/sfx_drumHit.mp3",
+    "sfx_item": "/assets/final/audio/sfx/phap-khi/sfx_item.mp3",
+    "sfx_telegraph": "/assets/final/audio/sfx/boss/sfx_telegraph.mp3",
+    "sfx_victory": "/assets/final/audio/sfx/giao-dien/sfx_victory.mp3",
+    "sfx_defeat": "/assets/final/audio/sfx/giao-dien/sfx_defeat.mp3"
   }
 }

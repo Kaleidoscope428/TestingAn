@@ -158,7 +158,9 @@ export function PuzzleScreen({
     }
     if (valid) {
       setSolved(true);
-      audioManager.playVictory();
+      audioManager.playRestorationComplete();
+    } else if (vis.size > evaluation.connectedSet.size) {
+      audioManager.playTileConnect();
     }
   };
 

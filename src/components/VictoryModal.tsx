@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Coins, Star } from 'lucide-react';
 import { resolveImageSrc, resolvePublicUrl } from '../services/assetStore';
+import { audioManager } from '../services/audioManager';
 import type { VictorySummary } from '../types/game';
 import { DuoIcon } from './GameIcon';
 
@@ -9,6 +10,7 @@ const VICTORY_VIDEO_SRC = resolvePublicUrl('/assets/final/end-game/victory.mp4')
 interface VictoryModalProps {
   summary: VictorySummary;
   onContinueToRestoration: () => void;
+  onContinueToDemoEnd?: () => void;
   onReplay: () => void;
   onBackToMap: () => void;
 }
@@ -16,6 +18,7 @@ interface VictoryModalProps {
 export function VictoryModal({
   summary,
   onContinueToRestoration,
+  onContinueToDemoEnd,
   onReplay,
   onBackToMap,
 }: VictoryModalProps) {
@@ -24,11 +27,26 @@ export function VictoryModal({
   const [iconFailed, setIconFailed] = useState(false);
 
   useEffect(() => {
+    audioManager.stopBgm();
     const vid = videoRef.current;
-    if (!vid) return;
-    vid.muted = true;
-    void vid.play().catch(() => {});
-  }, []);
+    if (vid) {
+      vid.muted = true;
+      void vid.play().catch(() => {});
+    }
+
+    const timers: number[] = [];
+    for (let s = 1 as 1 | 2 | 3; s <= Math.min(3, summary.starsEarned); s = (s + 1) as 1 | 2 | 3) {
+      const starNum = s;
+      const t = window.setTimeout(() => {
+        audioManager.playVictoryStar(starNum);
+      }, 340 + (starNum - 1) * 360);
+      timers.push(t);
+    }
+
+    return () => {
+      for (const t of timers) window.clearTimeout(t);
+    };
+  }, [summary.starsEarned]);
 
   return (
     <div className="no-scrollbar relative flex h-full flex-col justify-between gap-3 overflow-y-auto bg-[#050403] p-4 sm:p-5 text-[#f4ede2]">
@@ -152,19 +170,39 @@ export function VictoryModal({
 
       {/* Tactile Game Actions */}
       <div className="relative z-10 flex flex-col gap-2 shrink-0">
-        {!summary.isBoss && (
+        {!summary.isBoss ? (
           <button
             type="button"
-            onClick={onContinueToRestoration}
+            onClick={() => {
+              audioManager.playUiClick();
+              onContinueToRestoration();
+            }}
             className="game-btn-jade w-full min-h-[46px] flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
           >
             <DuoIcon name="khoi-phuc" className="h-4 w-4" />
             Tiếp Tục: Khôi Phục Long Mạch
           </button>
+        ) : (
+          onContinueToDemoEnd && (
+            <button
+              type="button"
+              onClick={() => {
+                audioManager.playUiClick();
+                onContinueToDemoEnd();
+              }}
+              className="game-btn-jade w-full min-h-[46px] flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
+            >
+              <DuoIcon name="thanh-tich" className="h-4 w-4" />
+              Tiếp Tục: Kết Thúc Demo
+            </button>
+          )
         )}
         <button
           type="button"
-          onClick={onReplay}
+          onClick={() => {
+            audioManager.playUiClick();
+            onReplay();
+          }}
           className="game-btn-gold w-full min-h-[44px] flex items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-extrabold cursor-pointer"
         >
           <DuoIcon name="choi-lai" className="h-4 w-4" />
@@ -172,7 +210,10 @@ export function VictoryModal({
         </button>
         <button
           type="button"
-          onClick={onBackToMap}
+          onClick={() => {
+            audioManager.playPanelClose();
+            onBackToMap();
+          }}
           className="game-btn-wood w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-[#cbbda6] cursor-pointer"
         >
           <DuoIcon name="quay-lai" className="h-4 w-4" />

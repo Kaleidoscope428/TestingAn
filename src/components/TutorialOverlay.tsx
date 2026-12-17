@@ -6,6 +6,7 @@ import type {
   TutorialStepEntry,
 } from '../types/game';
 import { DuoIcon, LAC_ONG_UI } from './GameIcon';
+import { audioManager } from '../services/audioManager';
 
 export function CharacterPortrait({
   speaker,
@@ -358,7 +359,10 @@ export function TutorialOverlay({
               <div className="mt-2.5 flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={onConfirm}
+                  onClick={() => {
+                    audioManager.playUiClick();
+                    onConfirm();
+                  }}
                   className="game-btn-gold inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-1.5 text-xs font-extrabold cursor-pointer shadow-md"
                 >
                   <span>{tutorial.confirmLabel || 'Tiếp tục'}</span>
@@ -418,7 +422,10 @@ export function TutorialQuickToast({ speaker, text, onDismiss }: TutorialQuickTo
         {onDismiss && (
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={() => {
+              audioManager.playPanelClose();
+              onDismiss();
+            }}
             aria-label="Đóng thông báo"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#cbbda6] hover:bg-white/10 hover:text-[#faf0dc] cursor-pointer"
           >
